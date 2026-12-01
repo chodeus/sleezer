@@ -16,30 +16,48 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
     public partial class SlskdItemsParser
     {
         /// <summary>Judges one folder against the search; CreateAlbumData builds the release from the verdict.</summary>
-        internal SlskdFolderVerdict JudgeFolder(IGrouping<string, SlskdFileData> directory, SlskdSearchData searchData, SlskdSettings? settings, int expectedTrackCount)
+        internal SlskdFolderVerdict JudgeFolder(IGrouping<string, SlskdFileData> folder, SlskdSearchData searchData, SlskdSettings? settings, int expectedTrackCount)
         {
-            // The group key is already the merged directory (disc subfolders fold
-            // into their parent), so every file in the group belongs to this release.
-            FolderJudgement judgement = new(directory.ToList());
-
             // Wanted titles in the file names can prove the album when no path names the artist (server-blocked artists).
             // A folder that names the artist needs no artist from the file names, and its file choice stays as it was.
             int strictnessOffset = settings?.MatchStrictness ?? 0;
             string searchArtistNorm = NormalizeString(searchData.Artist ?? "");
-            string? fileArtist = IsFuzzyArtistMatch(NormalizeString(directory.Key), searchArtistNorm, strictnessOffset) ? null : searchArtistNorm;
-            (List<SlskdFileData> matchedTrackFiles, int coveredTrackCount, int wantedTrackTitleCount, bool artistNamed) =
-                MatchWantedTrackFiles(directory, searchData.Tracks, searchData.TargetVariantTypes, fileArtist, strictnessOffset);
-            TrackTitleEvidence evidence = new(matchedTrackFiles, coveredTrackCount, wantedTrackTitleCount, artistNamed);
+            string? fileArtist = IsFuzzyArtistMatch(NormalizeString(folder.Key), searchArtistNorm, strictnessOffset) ? null : searchArtistNorm;
+            TrackTitleEvidence EvidenceIn(IEnumerable<SlskdFileData> files)
+            {
+                (List<SlskdFileData> matched, int covered, int wanted, bool artistNamed) =
+                    MatchWantedTrackFiles(files, searchData.Tracks, searchData.TargetVariantTypes, fileArtist, strictnessOffset);
+                return new(matched, covered, wanted, artistNamed);
+            }
 
-            JudgeNames(judgement, directory.Key, searchData, settings?.MatchStrictness ?? 0, evidence);
-            ApplyRemixGuard(judgement, directory.Key, searchData);
-            JudgeSmallTarget(judgement, directory, searchData, settings, expectedTrackCount, evidence);
-            ApplyReleaseTracks(judgement, directory.Key, searchData, settings, expectedTrackCount, evidence);
+            // A later step can reject the preferred codec (one title, Whole Albums Only): the next one is judged in its place.
+            List<(FolderJudgement Judgement, TrackTitleEvidence Evidence)> judged = [];
+            foreach (CodecChoice codec in CodecChoices(folder, expectedTrackCount, EvidenceIn))
+            {
+                judged.Add((JudgeChoice(codec, searchData, settings, expectedTrackCount), codec.Evidence));
+                if (judged[^1].Judgement.Matched)
+                    break;
+            }
 
+            // The first codec that matches, else the preferred codec's rejection.
+            (FolderJudgement judgement, TrackTitleEvidence evidence) = judged[^1].Judgement.Matched ? judged[^1] : judged[0];
             _logger.Debug("Match results - Artist: {ArtistMatch}, Album: {AlbumMatch}, TrackEvidence: {Evidence:P0} — {Outcome}: {Reasons}",
                 judgement.ArtistMatch, judgement.AlbumMatch, evidence.Share, judgement.Matched ? "matched" : "rejected", string.Join("; ", judgement.Reasons));
 
             return new SlskdFolderVerdict(judgement.Matched, judgement.ArtistMatch, judgement.AlbumMatch, evidence.Share, judgement.Files, judgement.CoherencePriorityDelta, judgement.Reasons);
+        }
+
+        // The group key is already the merged directory (disc subfolders fold into their parent), so every file belongs to this release.
+        private FolderJudgement JudgeChoice(CodecChoice codec, SlskdSearchData searchData, SlskdSettings? settings, int expectedTrackCount)
+        {
+            IGrouping<string, SlskdFileData> directory = codec.Directory;
+            FolderJudgement judgement = new(directory.ToList());
+            JudgeNames(judgement, directory.Key, searchData, settings?.MatchStrictness ?? 0, codec.Evidence);
+            ApplyCodecChoice(judgement, codec);
+            ApplyRemixGuard(judgement, directory.Key, searchData);
+            JudgeSmallTarget(judgement, directory, searchData, settings, expectedTrackCount, codec.Evidence);
+            ApplyReleaseTracks(judgement, directory.Key, searchData, settings, expectedTrackCount, codec.Evidence);
+            return judgement;
         }
 
         // Artist and album named in the folder, the track-title evidence, and whether together they meet the search.
@@ -225,6 +243,43 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
             judgement.Reject($"Match Release Tracks: {mismatch}");
             _logger.Debug("Match Release Tracks: {Dir} is not the release of {Album} — {Reason}", directoryKey, searchData.Album, mismatch);
         }
+
+        // Before the titles are matched, so the kept files prove the match (#274). Never empty: a one-codec folder as it is, else each
+        // codec that alone covers the release (most wanted titles first, then lossless), else one rejection (none covers, or no track count).
+        private static List<CodecChoice> CodecChoices(IGrouping<string, SlskdFileData> folder, int expectedTrackCount, Func<IEnumerable<SlskdFileData>, TrackTitleEvidence> evidenceIn)
+        {
+            List<IGrouping<AudioFormat, SlskdFileData>> codecs = [.. folder.Where(IsAudioFile).GroupBy(CodecOf)];
+            if (codecs.Count < 2)
+                return [new(folder, evidenceIn(folder))];
+
+            List<CodecChoice> covering = [.. codecs
+                .Where(g => expectedTrackCount > 0 && g.Count() >= expectedTrackCount)
+                .Select(g => (Files: g, Evidence: evidenceIn(g)))
+                .OrderByDescending(c => c.Evidence.Covered)
+                .ThenBy(c => AudioFormatHelper.IsLossyFormat(c.Files.Key))
+                .Select(c => KeepOneCodec(folder, codecs, c.Files.Key, c.Evidence))];
+            return covering.Count > 0
+                ? covering
+                : [new(folder, evidenceIn(folder), Rejection: $"mixed codecs ({string.Join(", ", codecs.Select(g => g.Key))})")];
+        }
+
+        private static CodecChoice KeepOneCodec(IGrouping<string, SlskdFileData> folder, List<IGrouping<AudioFormat, SlskdFileData>> codecs, AudioFormat kept, TrackTitleEvidence evidence)
+        {
+            IGrouping<string, SlskdFileData> narrowed = folder.Where(f => !IsAudioFile(f) || CodecOf(f) == kept).GroupBy(_ => folder.Key).Single();
+            string leftOut = string.Join(", ", codecs.Where(g => g.Key != kept).Select(g => $"{g.Count()} {g.Key}"));
+            return new(narrowed, evidence, Note: $"kept {narrowed.Count(IsAudioFile)} {kept}, left out {leftOut}");
+        }
+
+        private static void ApplyCodecChoice(FolderJudgement judgement, CodecChoice codec)
+        {
+            if (codec.Note is not null)
+                judgement.Reasons.Add(codec.Note);
+            if (codec.Rejection is not null)
+                judgement.Reject(codec.Rejection);
+        }
+
+        // The files JudgeFolder judges: the folder, or its one kept codec with the extras beside it.
+        private sealed record CodecChoice(IGrouping<string, SlskdFileData> Directory, TrackTitleEvidence Evidence, string? Note = null, string? Rejection = null);
 
         // The verdict while JudgeFolder builds it; each step narrows it.
         private sealed class FolderJudgement(List<SlskdFileData> files)
