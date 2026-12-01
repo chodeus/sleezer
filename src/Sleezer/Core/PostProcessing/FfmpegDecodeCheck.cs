@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using NLog;
 using NzbDrone.Common.Instrumentation;
 
@@ -7,17 +8,21 @@ namespace NzbDrone.Plugin.Sleezer.Core.PostProcessing;
 /// <summary>The decode-only ffmpeg pass the corruption scan and the converter's output check share.</summary>
 internal static class FfmpegDecodeCheck
 {
+    private const string OutTimeKey = "out_time_us=";
+
     private static readonly Logger Logger = NzbDroneLogger.GetLogger(typeof(FfmpegDecodeCheck));
+
+    private static int _noDecodedLengthWarned;
 
     /// <summary>Why the decode check fails the file, or null when it passes; throws when <paramref name="ct"/> is cancelled.</summary>
     public static async Task<string?> ProblemAsync(string ffmpegPath, string path, int timeoutSeconds, CancellationToken ct)
     {
-        (int exitCode, string stderr) = await RunAsync(ffmpegPath, path, timeoutSeconds, ct);
+        (int exitCode, string stderr, TimeSpan? decoded) = await RunAsync(ffmpegPath, path, timeoutSeconds, ct);
 
         // Broken cover art aborts input open under explode, before -map 0:a picks the audio: judge the audio without it.
         bool pastPicture = exitCode != 0 && FfmpegErrorFormatter.IsAttachedPictureFailure(stderr);
         if (pastPicture)
-            (exitCode, stderr) = await RunAsync(ffmpegPath, path, timeoutSeconds, ct, explodeOnError: false);
+            (exitCode, stderr, decoded) = await RunAsync(ffmpegPath, path, timeoutSeconds, ct, explodeOnError: false);
 
         if (exitCode == -1)
         {
@@ -33,6 +38,17 @@ internal static class FfmpegDecodeCheck
             return FfmpegErrorFormatter.DecodeFailureReason(stderr, exitCode);
         }
 
+        // A FLAC cut at a frame boundary decodes clean; only STREAMINFO's sample count shows the cut (#270).
+        if (decoded is null)
+        {
+            WarnNoDecodedLengthOnce();
+        }
+        else if (FlacStreamInfo.Read(path)?.Shortfall(decoded.Value) is { } shortfall)
+        {
+            Logger.Debug("Decode check {Path}: corrupt — {Reason}", path, shortfall);
+            return shortfall;
+        }
+
         if (pastPicture)
             Logger.Info("Decode check {Path}: embedded cover art is malformed, but the audio decoded clean", path);
         else if (!string.IsNullOrWhiteSpace(stderr))
@@ -40,8 +56,8 @@ internal static class FfmpegDecodeCheck
         return null;
     }
 
-    /// <summary>(-1, "") on timeout, else the exit code and stderr; throws when <paramref name="ct"/> is cancelled.</summary>
-    public static async Task<(int exitCode, string stderr)> RunAsync(string ffmpegPath, string path, int timeoutSeconds, CancellationToken ct, bool explodeOnError = true)
+    /// <summary>(-1, "", null) on timeout, else the exit code, stderr and decoded length; throws when <paramref name="ct"/> is cancelled.</summary>
+    public static async Task<(int exitCode, string stderr, TimeSpan? decoded)> RunAsync(string ffmpegPath, string path, int timeoutSeconds, CancellationToken ct, bool explodeOnError = true)
     {
         ProcessStartInfo psi = new()
         {
@@ -68,6 +84,8 @@ internal static class FfmpegDecodeCheck
 
         psi.ArgumentList.Add("-xerror");
         psi.ArgumentList.Add("-nostdin");
+        psi.ArgumentList.Add("-progress");
+        psi.ArgumentList.Add("pipe:1");
         psi.ArgumentList.Add("-i");
         psi.ArgumentList.Add(path);
         psi.ArgumentList.Add("-map");
@@ -99,11 +117,30 @@ internal static class FfmpegDecodeCheck
 
             if (ct.IsCancellationRequested)
                 throw;
-            return (-1, string.Empty);
+            return (-1, string.Empty, null);
         }
 
         string stderr = await stderrTask;
-        _ = await stdoutTask;
-        return (proc.ExitCode, stderr);
+        string progress = await stdoutTask;
+        return (proc.ExitCode, stderr, DecodedLength(progress));
+    }
+
+    /// <summary>The last out_time_us in ffmpeg's -progress report: zero when not a number (N/A: no frame decoded), null when there is none.</summary>
+    internal static TimeSpan? DecodedLength(string progress)
+    {
+        string? last = progress.Split('\n').LastOrDefault(l => l.StartsWith(OutTimeKey, StringComparison.Ordinal));
+        if (last is null)
+            return null;
+
+        return long.TryParse(last[OutTimeKey.Length..].Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out long us)
+            ? TimeSpan.FromTicks(us * TimeSpan.TicksPerMicrosecond)
+            : TimeSpan.Zero;
+    }
+
+    // ffmpeg 3.4 prints no out_time_us (4.2 does): without it the length check can't run, so say so once.
+    private static void WarnNoDecodedLengthOnce()
+    {
+        if (Interlocked.Exchange(ref _noDecodedLengthWarned, 1) == 0)
+            Logger.Warn("ffmpeg reported no decoded length (out_time_us), so FLAC files are not checked for missing audio; ffmpeg 4.2 and later report it");
     }
 }

@@ -110,6 +110,20 @@ public class CorruptionScannerContractTests : IDisposable
         Assert.Equal(checksumFlipped ? FfmpegErrorFormatter.ChecksumReason : null, await Problem(path));
     }
 
+    [Fact]
+    public async Task the_second_pass_measures_a_cut_flac_behind_unreadable_cover_art()
+    {
+        RequireFfmpeg();
+
+        string whole = Path.Combine(_tmp, "whole.flac");
+        string path = Path.Combine(_tmp, "art.flac");
+        GenerateNoise(whole);
+        Ffmpeg("-i", whole, "-c", "copy", "-t", "1", path);
+        InsertEmptyMimePicture(path);
+
+        Assert.Matches(@"^Part of the audio is missing: it decodes to (0\.9|1\.0)\d s, but its FLAC header records 2\.00 s$", await Problem(path));
+    }
+
     // ffmpeg decodes the cover while it probes the file, so crccheck must stay off the picture on both passes.
     [Theory]
     [InlineData("flac")]
@@ -130,6 +144,27 @@ public class CorruptionScannerContractTests : IDisposable
 
         Assert.Null(await Problem(path));
         Assert.True(secondExit == 0 && string.IsNullOrWhiteSpace(secondStderr), $"exit={secondExit}\nstderr:\n{secondStderr}");
+    }
+
+    // #270: -c copy keeps the source's STREAMINFO, so the copy is a FLAC cut at a frame boundary. Each ffmpeg version
+    // frames the cut a little differently.
+    [Theory]
+    [InlineData("-t", "2", @"(1\.9|2\.0)\d")]
+    [InlineData("-frames:a", "0", @"0\.00")]
+    public async Task a_flac_cut_at_a_frame_boundary_fails_the_file(string option, string value, string decodes)
+    {
+        RequireFfmpeg();
+
+        string whole = Path.Combine(_tmp, "whole.flac");
+        string cut = Path.Combine(_tmp, "cut.flac");
+        Ffmpeg("-f", "lavfi", "-i", "sine=frequency=440:duration=4", "-ac", "2", "-c:a", "flac", whole);
+        Ffmpeg("-i", whole, "-c", "copy", option, value, cut);
+
+        (int cutExit, string cutStderr) = await Decode(cut);
+
+        Assert.Null(await Problem(whole));
+        Assert.Equal((0, ""), (cutExit, cutStderr));
+        Assert.Matches($@"^Part of the audio is missing: it decodes to {decodes} s, but its FLAC header records 4\.00 s$", await Problem(cut));
     }
 
     // ffmpeg 6.1 on a truncated FLAC with the first pass's arguments: it exits 0.
@@ -173,6 +208,20 @@ public class CorruptionScannerContractTests : IDisposable
         Assert.Equal(expected, await FfmpegDecodeCheck.ProblemAsync(ffmpeg, "in.flac", 2, CancellationToken.None));
     }
 
+    // A FLAC header that records 4 s, behind each kind of progress report.
+    [Theory]
+    [InlineData(FlacLengthCheckTests.WholeOn34, null)]
+    [InlineData(FlacLengthCheckTests.NoFramesOn61, "Part of the audio is missing: it decodes to 0.00 s, but its FLAC header records 4.00 s")]
+    [InlineData(FlacLengthCheckTests.WholeOn61, null)]
+    public async Task the_flac_length_check_runs_only_on_a_reported_length(string progress, string? expected)
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "the stand-in ffmpeg is a shell script");
+        string flac = Path.Combine(_tmp, "in.flac");
+        File.WriteAllBytes(flac, FlacLengthCheckTests.FlacStart(44100, 176400, 4096));
+
+        Assert.Equal(expected, await FfmpegDecodeCheck.ProblemAsync(WriteStandIn("", 0, progress: progress), flac, 60, CancellationToken.None));
+    }
+
     [Fact]
     public async Task a_cancelled_decode_stops_ffmpeg()
     {
@@ -201,19 +250,21 @@ public class CorruptionScannerContractTests : IDisposable
         Assert.True(await Exits(pid), $"ffmpeg stand-in {pid} still running after the timeout");
     }
 
-    // A script stands in for ffmpeg: it prints the given stderr and exits with the given code. The pass without explode
-    // (the cover-art pass) gets the second pair when one is given; its exit -1 hangs until RunAsync's timeout.
-    private string WriteStandIn(string stderr, int exitCode, (string Stderr, int ExitCode)? coverArtPass = null)
+    // A script stands in for ffmpeg: it prints the given progress report and stderr, and exits with the given code. The
+    // pass without explode (the cover-art pass) gets the second pair when one is given; its exit -1 hangs until the timeout.
+    private string WriteStandIn(string stderr, int exitCode, (string Stderr, int ExitCode)? coverArtPass = null, string progress = "")
     {
+        string report = Path.Combine(_tmp, "progress.txt");
         string first = Path.Combine(_tmp, "stderr.txt");
         string second = Path.Combine(_tmp, "cover-art-pass-stderr.txt");
         string ffmpeg = Path.Combine(_tmp, "stand-in-ffmpeg");
         (string secondStderr, int secondExit) = coverArtPass ?? (stderr, exitCode);
+        File.WriteAllText(report, progress);
         File.WriteAllText(first, stderr);
         File.WriteAllText(second, secondStderr);
         string secondEnd = secondExit == -1 ? "exec sleep 60" : $"exit {secondExit}";
         File.WriteAllText(ffmpeg,
-            $"#!/bin/sh\nfor a in \"$@\"; do [ \"$a\" = explode ] && {{ cat '{first}' >&2; exit {exitCode}; }}; done\n" +
+            $"#!/bin/sh\ncat '{report}'\nfor a in \"$@\"; do [ \"$a\" = explode ] && {{ cat '{first}' >&2; exit {exitCode}; }}; done\n" +
             $"cat '{second}' >&2\n{secondEnd}\n");
         File.SetUnixFileMode(ffmpeg, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         return ffmpeg;
@@ -255,8 +306,11 @@ public class CorruptionScannerContractTests : IDisposable
         return false;
     }
 
-    private static Task<(int exitCode, string stderr)> Decode(string path, bool explodeOnError = true) =>
-        FfmpegDecodeCheck.RunAsync("ffmpeg", path, 60, CancellationToken.None, explodeOnError);
+    private static async Task<(int exitCode, string stderr)> Decode(string path, bool explodeOnError = true)
+    {
+        (int exitCode, string stderr, _) = await FfmpegDecodeCheck.RunAsync("ffmpeg", path, 60, CancellationToken.None, explodeOnError);
+        return (exitCode, stderr);
+    }
 
     private static Task<string?> Problem(string path) =>
         FfmpegDecodeCheck.ProblemAsync("ffmpeg", path, 60, CancellationToken.None);
