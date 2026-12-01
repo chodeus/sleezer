@@ -5,8 +5,7 @@ using Xunit;
 namespace Sleezer.Tests;
 
 /// <summary>
-/// The scanner's own ffmpeg command (FfmpegDecodeCheck) on files ffmpeg makes and these tests damage, or on a stand-in script.
-/// The ffmpeg ones skip where ffmpeg is not on PATH, except in CI, which installs it (ci.yml).
+/// FfmpegDecodeCheck on files these tests damage, or on a stand-in; the ffmpeg ones skip without ffmpeg, except in CI (ci.yml).
 /// </summary>
 public class CorruptionScannerContractTests : IDisposable
 {
@@ -47,14 +46,7 @@ public class CorruptionScannerContractTests : IDisposable
         GenerateCleanTone(clean);
         TruncateMidStream(clean, truncated);
 
-        (int exit, string stderr) = await Decode(truncated);
-
-        // Either non-zero exit OR non-empty stderr signals corruption to the
-        // scanner. A truncated FLAC typically produces both; the test only
-        // requires one to assert the contract.
-        bool detected = exit != 0 || !string.IsNullOrWhiteSpace(stderr);
-        Assert.True(detected,
-            $"Truncated file passed both checks — scanner would silently accept corruption.\nexit={exit}\nstderr:\n{stderr}");
+        Assert.NotNull(await Problem(truncated));
     }
 
     [Fact]
@@ -65,18 +57,12 @@ public class CorruptionScannerContractTests : IDisposable
         string junk = Path.Combine(_tmp, "junk.mp3");
         File.WriteAllBytes(junk, GenerateRandomBytes(64 * 1024));
 
-        (int exit, string stderr) = await Decode(junk);
-
-        bool detected = exit != 0 || !string.IsNullOrWhiteSpace(stderr);
-        Assert.True(detected,
-            $"Random bytes passed scanner — input format detection should have failed.\nexit={exit}\nstderr:\n{stderr}");
+        Assert.NotNull(await Problem(junk));
     }
 
-    // #270: both passes, the cover-art one (explodeOnError: false) included, check each frame's CRC.
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task a_bit_flipped_in_a_frame_checksum_fails_the_decode(bool explodeOnError)
+    // #270. The cover-art pass checks the CRC too: unreadable_cover_art_leaves_the_audio_to_the_second_pass.
+    [Fact]
+    public async Task a_bit_flipped_in_a_frame_checksum_fails_the_file()
     {
         RequireFfmpeg();
 
@@ -84,14 +70,11 @@ public class CorruptionScannerContractTests : IDisposable
         GenerateNoise(flipped);
         FlipLastBit(flipped);
 
-        (int exit, string stderr) = await Decode(flipped, explodeOnError);
-
-        Assert.True(exit != 0 || FfmpegErrorFormatter.StripBenignMetadataNoise(stderr).Length > 0, $"exit={exit}\nstderr:\n{stderr}");
-        Assert.Equal(FfmpegErrorFormatter.ChecksumReason, FfmpegErrorFormatter.DecodeFailureReason(stderr, exit));
+        Assert.Equal(FfmpegErrorFormatter.ChecksumReason, await Problem(flipped));
     }
 
-    // explode makes the decoder reject the frame, not just log it: 4.4 and 7.1+ exit non-zero (all the converter's
-    // check reads), 6.1 prints a follow-on line. Without it every version exits 0 with the CRC line alone.
+    // explode makes the decoder reject the frame, not just log it: 4.4 and 7.1+ exit non-zero, 6.1 prints a
+    // follow-on line. Without it every version exits 0 with the CRC line alone.
     [Fact]
     public async Task the_first_pass_rejects_a_frame_whose_checksum_fails()
     {
@@ -121,20 +104,17 @@ public class CorruptionScannerContractTests : IDisposable
         InsertEmptyMimePicture(path);
 
         (int firstExit, string firstStderr) = await Decode(path);
-        (int exit, string stderr) = await Decode(path, explodeOnError: false);
 
         Assert.NotEqual(0, firstExit);
         Assert.True(FfmpegErrorFormatter.IsAttachedPictureFailure(firstStderr), firstStderr);
-        Assert.Equal(!checksumFlipped, exit == 0 && FfmpegErrorFormatter.StripBenignMetadataNoise(stderr).Length == 0);
+        Assert.Equal(checksumFlipped ? FfmpegErrorFormatter.ChecksumReason : null, await Problem(path));
     }
 
-    // ffmpeg decodes the cover while it probes the file, so crccheck must stay off the picture.
+    // ffmpeg decodes the cover while it probes the file, so crccheck must stay off the picture on both passes.
     [Theory]
-    [InlineData("flac", true)]
-    [InlineData("flac", false)]
-    [InlineData("mp3", true)]
-    [InlineData("mp3", false)]
-    public async Task a_png_cover_with_a_bad_chunk_checksum_leaves_clean_audio_clean(string ext, bool explodeOnError)
+    [InlineData("flac")]
+    [InlineData("mp3")]
+    public async Task a_png_cover_with_a_bad_chunk_checksum_leaves_clean_audio_clean(string ext)
     {
         RequireFfmpeg();
 
@@ -146,9 +126,51 @@ public class CorruptionScannerContractTests : IDisposable
         Ffmpeg("-i", audio, "-i", cover, "-map", "0", "-map", "1", "-c", "copy", "-disposition:v", "attached_pic", path);
         FlipPngChunkCrc(path);
 
-        (int exit, string stderr) = await Decode(path, explodeOnError);
+        (int secondExit, string secondStderr) = await Decode(path, explodeOnError: false);
 
-        Assert.True(exit == 0 && FfmpegErrorFormatter.StripBenignMetadataNoise(stderr).Length == 0, $"exit={exit}\nstderr:\n{stderr}");
+        Assert.Null(await Problem(path));
+        Assert.True(secondExit == 0 && string.IsNullOrWhiteSpace(secondStderr), $"exit={secondExit}\nstderr:\n{secondStderr}");
+    }
+
+    // ffmpeg 6.1 on a truncated FLAC with the first pass's arguments: it exits 0.
+    private const string TruncatedFlacOn61 =
+        "[flac @ 0xaec4816f54a0] invalid residual\n" +
+        "[flac @ 0xaec4816f54a0] decode_frame() failed\n" +
+        "[aist#0:0/flac @ 0xaec4816a4500] Decoding error: Invalid data found when processing input\n" +
+        "[aist#0:0/flac @ 0xaec4816a4500] Error processing packet in decoder: Invalid data found when processing input\n" +
+        "[aist#0:0/flac @ 0xaec4816a4500] Decoder thread returned error: Invalid data found when processing input\n";
+
+    [Theory]
+    [InlineData(TruncatedFlacOn61, 0, "Audio has decode errors (invalid residual)")]
+    [InlineData("[mp3 @ 0x1] Incorrect BOM value\n", 0, null)]
+    [InlineData("", 137, "ffmpeg failed with exit code 137")]
+    public async Task the_verdict_reads_stderr_as_well_as_the_exit_code(string stderr, int exitCode, string? expected)
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "the stand-in ffmpeg is a shell script");
+
+        Assert.Equal(expected, await FfmpegDecodeCheck.ProblemAsync(WriteStandIn(stderr, exitCode), "in.flac", 60, CancellationToken.None));
+    }
+
+    // ffmpeg 6.1's first pass on a FLAC whose cover art has no mime type.
+    private const string PictureFailureOn61 =
+        "[flac @ 0xc4c270c769b0] Could not read mimetype from an attached picture.\n" +
+        "[flac @ 0xc4c270c769b0] Error parsing attached picture.\n" +
+        "[in#0 @ 0xc4c270c768b0] Error opening input: Invalid data found when processing input\n" +
+        "Error opening input file in.flac.\n" +
+        "Error opening input files: Invalid data found when processing input\n";
+
+    [Theory]
+    [InlineData(PictureFailureOn61, 183, "", 0, null)]
+    [InlineData(PictureFailureOn61, 183, TruncatedFlacOn61, 0, "Audio has decode errors (invalid residual)")]
+    [InlineData(PictureFailureOn61, 183, "", -1, "Decode timed out (>2s)")]
+    [InlineData("[flac @ 0x1] Error parsing attached picture.\n", 0, TruncatedFlacOn61, 0, null)]
+    public async Task the_second_pass_decides_only_when_the_cover_art_failed_the_first(
+        string stderr, int exitCode, string secondStderr, int secondExitCode, string? expected)
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "the stand-in ffmpeg is a shell script");
+
+        string ffmpeg = WriteStandIn(stderr, exitCode, (secondStderr, secondExitCode));
+        Assert.Equal(expected, await FfmpegDecodeCheck.ProblemAsync(ffmpeg, "in.flac", 2, CancellationToken.None));
     }
 
     [Fact]
@@ -167,16 +189,34 @@ public class CorruptionScannerContractTests : IDisposable
     }
 
     [Fact]
-    public async Task a_timed_out_decode_returns_minus_one_and_stops_ffmpeg()
+    public async Task a_timed_out_decode_fails_the_file_and_stops_ffmpeg()
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "the stand-in ffmpeg is a shell script");
         (string slow, string pidFile) = WriteSlowFfmpeg();
 
-        Task<(int exitCode, string stderr)> run = FfmpegDecodeCheck.RunAsync(slow, "in.flac", 2, CancellationToken.None);
+        Task<string?> run = FfmpegDecodeCheck.ProblemAsync(slow, "in.flac", 2, CancellationToken.None);
         int pid = await WhenWritten(pidFile);
 
-        Assert.Equal((-1, string.Empty), await run);
+        Assert.Equal("Decode timed out (>2s)", await run);
         Assert.True(await Exits(pid), $"ffmpeg stand-in {pid} still running after the timeout");
+    }
+
+    // A script stands in for ffmpeg: it prints the given stderr and exits with the given code. The pass without explode
+    // (the cover-art pass) gets the second pair when one is given; its exit -1 hangs until RunAsync's timeout.
+    private string WriteStandIn(string stderr, int exitCode, (string Stderr, int ExitCode)? coverArtPass = null)
+    {
+        string first = Path.Combine(_tmp, "stderr.txt");
+        string second = Path.Combine(_tmp, "cover-art-pass-stderr.txt");
+        string ffmpeg = Path.Combine(_tmp, "stand-in-ffmpeg");
+        (string secondStderr, int secondExit) = coverArtPass ?? (stderr, exitCode);
+        File.WriteAllText(first, stderr);
+        File.WriteAllText(second, secondStderr);
+        string secondEnd = secondExit == -1 ? "exec sleep 60" : $"exit {secondExit}";
+        File.WriteAllText(ffmpeg,
+            $"#!/bin/sh\nfor a in \"$@\"; do [ \"$a\" = explode ] && {{ cat '{first}' >&2; exit {exitCode}; }}; done\n" +
+            $"cat '{second}' >&2\n{secondEnd}\n");
+        File.SetUnixFileMode(ffmpeg, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        return ffmpeg;
     }
 
     // A script stands in for ffmpeg: it records its pid, then outlasts the test unless it is killed.
@@ -217,6 +257,9 @@ public class CorruptionScannerContractTests : IDisposable
 
     private static Task<(int exitCode, string stderr)> Decode(string path, bool explodeOnError = true) =>
         FfmpegDecodeCheck.RunAsync("ffmpeg", path, 60, CancellationToken.None, explodeOnError);
+
+    private static Task<string?> Problem(string path) =>
+        FfmpegDecodeCheck.ProblemAsync("ffmpeg", path, 60, CancellationToken.None);
 
     // GitHub sets CI=true, and ci.yml installs ffmpeg: there a missing ffmpeg fails instead of skipping.
     private static void RequireFfmpeg()

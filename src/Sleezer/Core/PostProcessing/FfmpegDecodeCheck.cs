@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using NLog;
 using NzbDrone.Common.Instrumentation;
 
 namespace NzbDrone.Plugin.Sleezer.Core.PostProcessing;
@@ -6,6 +7,39 @@ namespace NzbDrone.Plugin.Sleezer.Core.PostProcessing;
 /// <summary>The decode-only ffmpeg pass the corruption scan and the converter's output check share.</summary>
 internal static class FfmpegDecodeCheck
 {
+    private static readonly Logger Logger = NzbDroneLogger.GetLogger(typeof(FfmpegDecodeCheck));
+
+    /// <summary>Why the decode check fails the file, or null when it passes; throws when <paramref name="ct"/> is cancelled.</summary>
+    public static async Task<string?> ProblemAsync(string ffmpegPath, string path, int timeoutSeconds, CancellationToken ct)
+    {
+        (int exitCode, string stderr) = await RunAsync(ffmpegPath, path, timeoutSeconds, ct);
+
+        // Broken cover art aborts input open under explode, before -map 0:a picks the audio: judge the audio without it.
+        bool pastPicture = exitCode != 0 && FfmpegErrorFormatter.IsAttachedPictureFailure(stderr);
+        if (pastPicture)
+            (exitCode, stderr) = await RunAsync(ffmpegPath, path, timeoutSeconds, ct, explodeOnError: false);
+
+        if (exitCode == -1)
+        {
+            Logger.Debug("Decode check {Path}: ffmpeg timed out after {Timeout}s", path, timeoutSeconds);
+            return $"Decode timed out (>{timeoutSeconds}s)";
+        }
+
+        // Without explode (the cover-art pass), and on 6.1 even with it, ffmpeg exits 0 on decode errors: an error line
+        // other than tag noise fails the file too.
+        if (exitCode != 0 || FfmpegErrorFormatter.StripBenignMetadataNoise(stderr).Length > 0)
+        {
+            Logger.Debug("Decode check {Path}: corrupt (exit={ExitCode}) — {Stderr}", path, exitCode, FfmpegErrorFormatter.LogExcerpt(stderr));
+            return FfmpegErrorFormatter.DecodeFailureReason(stderr, exitCode);
+        }
+
+        if (pastPicture)
+            Logger.Info("Decode check {Path}: embedded cover art is malformed, but the audio decoded clean", path);
+        else if (!string.IsNullOrWhiteSpace(stderr))
+            Logger.Trace("Decode check {Path}: ignored tag or cover-art parse noise; the audio decoded clean", path);
+        return null;
+    }
+
     /// <summary>(-1, "") on timeout, else the exit code and stderr; throws when <paramref name="ct"/> is cancelled.</summary>
     public static async Task<(int exitCode, string stderr)> RunAsync(string ffmpegPath, string path, int timeoutSeconds, CancellationToken ct, bool explodeOnError = true)
     {
@@ -60,8 +94,7 @@ internal static class FfmpegDecodeCheck
             try { proc.Kill(entireProcessTree: true); }
             catch (Exception killEx)
             {
-                NzbDroneLogger.GetLogger(typeof(FfmpegDecodeCheck))
-                    .Trace(killEx, "Could not kill ffmpeg child after timeout or cancel — likely already exited");
+                Logger.Trace(killEx, "Could not kill ffmpeg child after timeout or cancel — likely already exited");
             }
 
             if (ct.IsCancellationRequested)
