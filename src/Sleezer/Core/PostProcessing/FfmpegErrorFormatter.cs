@@ -19,15 +19,16 @@ public static class FfmpegErrorFormatter
     // The muxer's complaint about packets a bad frame left behind; it follows the decoder's error.
     private const string MuxerDtsMarker = "non monotonically increasing dts";
 
-    // Lines ffmpeg prints after the decoder's own error (n9.0.2; "Error while decoding stream" is 4.x-6.x).
+    // Lines ffmpeg prints after the decoder's own error (6.1 to n9.1; "Error while decoding stream" is 4.x-6.x).
     private static readonly string[] FollowOnMarkers =
     {
         "decode_frame() failed",
         "Decoding error:",
         "Error submitting packet to decoder:",
         "Error processing packet in decoder:",
-        "Task finished with error code:",
-        "Terminating thread with return code",
+        "Decoder thread returned error",
+        "Task finished with error",
+        "Terminating thread with",
         "Error while decoding stream",
         MuxerDtsMarker,
     };
@@ -37,6 +38,14 @@ public static class FfmpegErrorFormatter
     {
         "mjpeg @ 0x", "png @ 0x", "bmp @ 0x", "gif @ 0x", "webp @ 0x", "tiff @ 0x",
     };
+
+    // flacdec "CRC error at PTS", mpegaudiodec, apedec and oggdec "CRC mismatch", flac.c "header crc mismatch".
+    private static readonly string[] ChecksumMarkers = { "crc error", "crc mismatch" };
+
+    // ffmpeg's stand-in for the line before it, which is already there.
+    private const string RepeatMarker = "Last message repeated";
+
+    internal const string ChecksumReason = "Part of the audio is damaged: a checksum doesn't match";
 
     /// <summary>The decoder's own errors from ffmpeg stderr, deduplicated and joined with " | "; one follow-on line if that is all there is.</summary>
     public static string CleanFfmpegErrors(string stderr)
@@ -55,10 +64,14 @@ public static class FfmpegErrorFormatter
     /// <summary>The corruption reason for a file that failed ffmpeg's decode check.</summary>
     public static string DecodeFailureReason(string stderr, int exitCode)
     {
-        List<string> lines = [.. (stderr ?? string.Empty).Split('\n').Where(l => !string.IsNullOrWhiteSpace(l))];
+        List<string> lines = [.. Lines(stderr)];
         List<string> audio = lines.FindAll(l => !IsBenignMetadataNoise(l) && !ContainsAny(l, CoverArtDecoderMarkers));
+        bool checksum = audio.RemoveAll(IsChecksumError) > 0;
+        if (checksum && audio.TrueForAll(IsFollowOn))
+            return ChecksumReason;
+
         if (audio.Count > 0)
-            return $"{(exitCode == 0 ? "Audio has decode errors" : "Audio won't decode")} ({CleanFfmpegErrors(string.Join('\n', audio))})";
+            return $"{(exitCode == 0 ? "Audio has decode errors" : "Audio won't decode")} ({CleanFfmpegErrors(string.Join('\n', audio))}){(checksum ? ", and a checksum doesn't match" : "")}";
 
         return lines.Count > 0
             ? $"Damaged tag or cover art ({CleanFfmpegErrors(string.Join('\n', lines))})"
@@ -82,7 +95,7 @@ public static class FfmpegErrorFormatter
             return unique;
 
         HashSet<string> seen = new(System.StringComparer.Ordinal);
-        foreach (string line in CodecPrefixPattern.Replace(stderr, string.Empty).Split('\n'))
+        foreach (string line in Lines(CodecPrefixPattern.Replace(stderr, string.Empty)))
         {
             string error = WhitespacePattern.Replace(line, " ").Trim();
             if (error.Length > 0 && seen.Add(error))
@@ -92,7 +105,14 @@ public static class FfmpegErrorFormatter
         return unique;
     }
 
+    private static IEnumerable<string> Lines(string? stderr) =>
+        (stderr ?? string.Empty).Split('\n').Where(l => !string.IsNullOrWhiteSpace(l) && !l.Contains(RepeatMarker, System.StringComparison.Ordinal));
+
     private static bool IsFollowOn(string error) => ContainsAny(error, FollowOnMarkers);
+
+    // Prefixed lines only: the unprefixed "Error opening input file <path>" carries the path.
+    private static bool IsChecksumError(string line) =>
+        line.StartsWith('[') && System.Array.Exists(ChecksumMarkers, m => line.Contains(m, System.StringComparison.OrdinalIgnoreCase));
 
     private static bool ContainsAny(string line, string[] markers)
     {
@@ -151,8 +171,8 @@ public static class FfmpegErrorFormatter
             return string.Empty;
 
         List<string> kept = new();
-        foreach (string line in stderr.Split('\n'))
-            if (!string.IsNullOrWhiteSpace(line) && !IsBenignMetadataNoise(line))
+        foreach (string line in Lines(stderr))
+            if (!IsBenignMetadataNoise(line))
                 kept.Add(line);
 
         return string.Join("\n", kept).Trim();

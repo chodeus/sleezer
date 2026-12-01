@@ -75,6 +75,10 @@ jobs:
           dotnet restore ./*.sln -p:NuGetAudit=false
           dotnet build ./*.sln -c Release -p:NuGetAudit=false -p:CI="true" -v:n
 
+      # The corruption-scanner contract tests run ffmpeg; under CI=true a missing ffmpeg fails them.
+      - name: Install ffmpeg
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends ffmpeg
+
       - name: Run tests
         run: |
           set -euo pipefail

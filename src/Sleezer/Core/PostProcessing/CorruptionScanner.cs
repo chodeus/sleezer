@@ -1,6 +1,5 @@
 using NLog;
 using System.Diagnostics;
-using NzbDrone.Common.Instrumentation;
 using NzbDrone.Plugin.Sleezer.Core.Model;
 using Xabe.FFmpeg;
 
@@ -239,73 +238,7 @@ public class CorruptionScanner : ICorruptionScanner
         }
     }
 
-    private static async Task<(int exitCode, string stderr)> RunFfmpegDecodeAsync(string path, int timeoutSeconds, CancellationToken ct, bool explodeOnError = true)
-    {
-        string ffmpegPath = ResolveFfmpegPath();
-
-        ProcessStartInfo psi = new()
-        {
-            FileName = ffmpegPath,
-            RedirectStandardError = true,
-            RedirectStandardOutput = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        };
-        psi.ArgumentList.Add("-v");
-        psi.ArgumentList.Add("error");
-        // `-xerror` alone is NOT sufficient to fail on decode errors. Modern
-        // ffmpeg only honours `-xerror` for muxing/transcoding-level errors;
-        // decoder errors (invalid residual, decode_frame() failed, Header
-        // missing, etc.) print at error level but the decoder recovers and
-        // ffmpeg exits 0. `-err_detect explode` sets AV_EF_EXPLODE so the
-        // decoder aborts instead of silently skipping bad frames — combined
-        // with `-xerror`, that finally turns "Invalid data found" into a
-        // non-zero exit. Without this, a clean scan is meaningless.
-        // explodeOnError:false is the cover-art re-verify pass — it also stops
-        // the DEMUXER exploding, so callers must judge that pass on stderr.
-        if (explodeOnError)
-        {
-            psi.ArgumentList.Add("-err_detect");
-            psi.ArgumentList.Add("explode");
-        }
-
-        psi.ArgumentList.Add("-xerror");
-        psi.ArgumentList.Add("-nostdin");
-        psi.ArgumentList.Add("-i");
-        psi.ArgumentList.Add(path);
-        psi.ArgumentList.Add("-map");
-        psi.ArgumentList.Add("0:a");
-        psi.ArgumentList.Add("-f");
-        psi.ArgumentList.Add("null");
-        psi.ArgumentList.Add("-");
-
-        using Process proc = new() { StartInfo = psi };
-        proc.Start();
-
-        Task<string> stderrTask = proc.StandardError.ReadToEndAsync(ct);
-        Task<string> stdoutTask = proc.StandardOutput.ReadToEndAsync(ct);
-
-        using CancellationTokenSource timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeoutCts.CancelAfter(TimeSpan.FromSeconds(timeoutSeconds));
-
-        try
-        {
-            await proc.WaitForExitAsync(timeoutCts.Token);
-        }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-        {
-            try { proc.Kill(entireProcessTree: true); }
-            catch (Exception killEx)
-            {
-                NzbDroneLogger.GetLogger(typeof(CorruptionScanner))
-                    .Trace(killEx, "Could not kill ffmpeg child after timeout — likely already exited");
-            }
-            return (-1, string.Empty);
-        }
-
-        string stderr = await stderrTask;
-        _ = await stdoutTask;
-        return (proc.ExitCode, stderr);
-    }
+    private static Task<(int exitCode, string stderr)> RunFfmpegDecodeAsync(string path, int timeoutSeconds, CancellationToken ct, bool explodeOnError = true)
+        => FfmpegDecodeCheck.RunAsync(ResolveFfmpegPath(), path, timeoutSeconds, ct, explodeOnError);
 
 }
