@@ -234,7 +234,7 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
         }
 
         // Before the titles are matched, so the kept files are the ones that prove the match (#274). Of the codecs that alone
-        // cover the release, one whose file names carry the titles, then lossless; with none, or no track count, it is rejected.
+        // cover the release, the one whose names carry most wanted titles, then lossless; with none, or no track count, it is rejected.
         private static CodecChoice ChooseOneCodec(IGrouping<string, SlskdFileData> folder, int expectedTrackCount, Func<IEnumerable<SlskdFileData>, TrackTitleEvidence> evidenceIn)
         {
             List<IGrouping<AudioFormat, SlskdFileData>> codecs = [.. folder.Where(IsAudioFile).GroupBy(CodecOf)];
@@ -244,7 +244,7 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
             List<(IGrouping<AudioFormat, SlskdFileData> Files, TrackTitleEvidence Evidence)> covering = [.. codecs
                 .Where(g => expectedTrackCount > 0 && g.Count() >= expectedTrackCount)
                 .Select(g => (Files: g, Evidence: evidenceIn(g)))
-                .OrderByDescending(c => c.Evidence.Share >= TrackEvidenceThreshold)
+                .OrderByDescending(c => c.Evidence.Covered)
                 .ThenBy(c => AudioFormatHelper.IsLossyFormat(c.Files.Key))];
             if (covering.Count == 0)
                 return new(folder, evidenceIn(folder), Rejection: $"mixed codecs ({string.Join(", ", codecs.Select(g => g.Key))})");

@@ -136,6 +136,20 @@ public class SlskdMixedCodecTests
         Assert.Equal(["01 Lantern Song.flac", "02 Tidewater.flac"], v.FilesToDownload.Select(f => Path.GetFileName(f.Filename!.Replace('\\', '/'))).Order());
     }
 
+    // The FLAC copy lacks a wanted track: the complete AAC copy is kept, not a lossless one Whole Albums Only then rejects.
+    [Fact]
+    public void an_ep_complete_only_in_its_lossy_copy_is_taken_in_that_codec()
+    {
+        SlskdFolderVerdict v = Parser.JudgeFolder(
+            Folder(Dir, "01 Lantern Song.flac", "02 Tidewater.flac", "03 Harbour Lights.flac", "01 Lantern Song.m4a", "02 Tidewater.m4a", "03 Salt Road.m4a"),
+            new SlskdSearchData("Moonward", "Glass Harbour", false, false, 1, null, TrackCount: 3, Tracks: ["Lantern Song", "Tidewater", "Salt Road"], AlbumType: "EP"),
+            new SlskdSettings { RequireCoherentSingleSource = true }, 3);
+
+        Assert.True(v.Matched);
+        Assert.All(v.FilesToDownload, f => Assert.EndsWith(".m4a", f.Filename));
+        Assert.Contains("kept 3 AAC, left out 3 FLAC", v.Reasons);
+    }
+
     // Only the .m4a names prove the album; the 3 FLAC files a codec choice keeps are unknown tracks.
     [Fact]
     public void titles_in_a_codec_left_out_do_not_prove_the_album()
