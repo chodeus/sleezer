@@ -1,7 +1,7 @@
 name: Release
 
 # Cuts a new v<major>.<minor>.<patch> tag from the current main tip.
-# Pushing the tag triggers main.yml which builds and publishes the release.
+# Then calls build.yml, which builds and publishes the release.
 # Run from the Actions tab: Release -> Run workflow -> pick patch/minor/major.
 
 on:
@@ -18,11 +18,13 @@ on:
           - major
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   tag:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write  # push the tag
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -80,6 +82,8 @@ jobs:
   # push:tags trigger to fire.
   build:
     needs: [tag]
+    permissions:
+      contents: write  # the most build.yml's jobs get; its publish job creates the release
     uses: ./.github/workflows/build.yml
     with:
       tag_ref: refs/tags/${{ needs.tag.outputs.tag }}

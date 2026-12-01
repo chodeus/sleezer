@@ -10,7 +10,7 @@ name: Release on merge
 # pull_request_target: a fork's pull_request run gets a read-only token and can't dispatch. Safe here as
 # nothing checks out the PR's code; the job reads its labels and dispatches release.yml on main.
 on:
-  pull_request_target:
+  pull_request_target: # zizmor: ignore[dangerous-triggers] checks out nothing; see above
     types: [closed]
     branches: [main]
 
