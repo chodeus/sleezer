@@ -80,6 +80,28 @@ public class FfmpegErrorFormatterTests
         Assert.Equal("Header missing", FfmpegErrorFormatter.CleanFfmpegErrors(DamagedMp3Stderr));
     }
 
+    // ffmpeg n9.1 words the last two follow-on lines differently: a FLAC with 3 KB of random bytes mid-stream, then a damaged MP3.
+    [Theory]
+    [InlineData(
+        "[flac @ 0x14fb8db90840] invalid subframe padding\n" +
+        "[flac @ 0x14fb8db90840] decode_frame() failed\n" +
+        "[aist#0:0/flac @ 0x14fb8dcd3440] [dec:flac @ 0x14fb8dcc9680] Decoding error: Invalid data found when processing input\n" +
+        "[aist#0:0/flac @ 0x14fb8dcd3440] [dec:flac @ 0x14fb8dcc9680] Error processing packet in decoder: Invalid data found when processing input\n" +
+        "[aist#0:0/flac @ 0x14fb8dcd3440] [dec:flac @ 0x14fb8dcc9680] Task finished with error: Invalid data found when processing input\n" +
+        "[aist#0:0/flac @ 0x14fb8dcd3440] [dec:flac @ 0x14fb8dcc9680] Terminating thread with error: Invalid data found when processing input\n",
+        "invalid subframe padding")]
+    [InlineData(
+        "[mp3float @ 0x14d447ff1800] Header missing\n" +
+        "[aist#0:0/mp3 @ 0x14d447ff8640] [dec:mp3float @ 0x14d447ff6b80] Error submitting packet to decoder: Invalid data found when processing input\n" +
+        "[aist#0:0/mp3 @ 0x14d447ff8640] [dec:mp3float @ 0x14d447ff6b80] Error processing packet in decoder: Invalid data found when processing input\n" +
+        "[aist#0:0/mp3 @ 0x14d447ff8640] [dec:mp3float @ 0x14d447ff6b80] Task finished with error: Invalid data found when processing input\n" +
+        "[aist#0:0/mp3 @ 0x14d447ff8640] [dec:mp3float @ 0x14d447ff6b80] Terminating thread with error: Invalid data found when processing input\n",
+        "Header missing")]
+    public void CleanFfmpegErrors_keeps_only_the_decoder_error_from_ffmpeg_9_1(string stderr, string expected)
+    {
+        Assert.Equal(expected, FfmpegErrorFormatter.CleanFfmpegErrors(stderr));
+    }
+
     [Fact]
     public void CleanFfmpegErrors_keeps_each_distinct_decoder_error_once_in_order()
     {
@@ -147,6 +169,78 @@ public class FfmpegErrorFormatterTests
     public void DecodeFailureReason_puts_plain_words_before_the_decoder_error()
     {
         Assert.Equal("Audio won't decode (invalid subframe padding)", FfmpegErrorFormatter.DecodeFailureReason(DamagedFlacStderr, 1));
+    }
+
+    // #270: a FLAC whose last frame CRC-16 has one bit flipped, under n9.1 (both passes), 6.1 and 8.0.1; one Ogg page CRC
+    // flipped, under 6.1 and n9.1 (each with ffmpeg's repeat line); then MP3's and the frame header's own wording.
+    [Theory]
+    [InlineData(
+        "[flac @ 0x14cb59f72440] CRC error at PTS 95232\n" +
+        "[aist#0:0/flac @ 0x14cb5a16e880] [dec:flac @ 0x14cb5a16fe80] Decoding error: Invalid data found when processing input\n" +
+        "[aist#0:0/flac @ 0x14cb5a16e880] [dec:flac @ 0x14cb5a16fe80] Error processing packet in decoder: Invalid data found when processing input\n" +
+        "[aist#0:0/flac @ 0x14cb5a16e880] [dec:flac @ 0x14cb5a16fe80] Task finished with error: Invalid data found when processing input\n" +
+        "[aist#0:0/flac @ 0x14cb5a16e880] [dec:flac @ 0x14cb5a16fe80] Terminating thread with error: Invalid data found when processing input\n", 183)]
+    [InlineData("[in#0 @ 0x14b5b52b9840] Could not read mimetype from an attached picture.\n[flac @ 0x14b5b50b2440] CRC error at PTS 95232\n", 0)]
+    [InlineData(
+        "[flac @ 0xc0317d538190] CRC error at PTS 92160\n" +
+        "[aist#0:0/flac @ 0xc0317d5324d0] Decoding error: Invalid data found when processing input\n" +
+        "[aist#0:0/flac @ 0xc0317d5324d0] Error processing packet in decoder: Invalid data found when processing input\n" +
+        "[aist#0:0/flac @ 0xc0317d5324d0] Decoder thread returned error: Invalid data found when processing input\n", 0)]
+    [InlineData(
+        "[flac @ 0xc402aa309930] CRC error at PTS 92160\n" +
+        "[aist#0:0/flac @ 0xc402aa2e3f80] [dec:flac @ 0xc402aa2e5ec0] Decoding error: Invalid data found when processing input\n" +
+        "[aist#0:0/flac @ 0xc402aa2e3f80] [dec:flac @ 0xc402aa2e5ec0] Error processing packet in decoder: Invalid data found when processing input\n" +
+        "[aist#0:0/flac @ 0xc402aa2e3f80] [dec:flac @ 0xc402aa2e5ec0] Task finished with error code: -1094995529 (Invalid data found when processing input)\n" +
+        "[aist#0:0/flac @ 0xc402aa2e3f80] [dec:flac @ 0xc402aa2e5ec0] Terminating thread with return code -1094995529 (Invalid data found when processing input)\n", 183)]
+    [InlineData("[ogg @ 0xbed3a4a579b0] CRC mismatch!\n    Last message repeated 2 times\n", 0)]
+    [InlineData("[in#0 @ 0x146f9e531840] CRC mismatch!\n    Last message repeated 1 times\n[in#0/ogg @ 0x146f9e531840] CRC mismatch!\n", 0)]
+    [InlineData("[mp3float @ 0x1] CRC mismatch 1A2B!\n", 0)]
+    [InlineData("[flac @ 0x1] header crc mismatch\n", 183)]
+    public void DecodeFailureReason_says_a_checksum_does_not_match(string stderr, int exitCode)
+    {
+        Assert.Equal("Part of the audio is damaged: a checksum doesn't match", FfmpegErrorFormatter.DecodeFailureReason(stderr, exitCode));
+    }
+
+    // n9.1's cover-art pass (crccheck, no explode) decodes on past bad checksums; the first 3 of its 33 CRC lines.
+    [Fact]
+    public void DecodeFailureReason_names_the_other_error_beside_a_checksum()
+    {
+        string stderr =
+            "[flac @ 0x14874e2cc800] CRC error at PTS -9223372036854775808\n" +
+            "[flac @ 0x14874e4eb400] CRC error at PTS -9223372036854775808\n" +
+            "[flac @ 0x14874e3ff440] CRC error at PTS 28672\n" +
+            "[flac @ 0x14874e3b0440] invalid coeff precision\n" +
+            "[flac @ 0x14874e3b0440] decode_frame() failed\n" +
+            "[aist#0:0/flac @ 0x14874e4f3440] [dec:flac @ 0x14874e4e9680] Decoding error: Invalid data found when processing input\n" +
+            "[aist#0:0/flac @ 0x14874e4f3440] [dec:flac @ 0x14874e4e9680] Error processing packet in decoder: Invalid data found when processing input\n" +
+            "[aist#0:0/flac @ 0x14874e4f3440] [dec:flac @ 0x14874e4e9680] Task finished with error: Invalid data found when processing input\n" +
+            "[aist#0:0/flac @ 0x14874e4f3440] [dec:flac @ 0x14874e4e9680] Terminating thread with error: Invalid data found when processing input\n";
+
+        Assert.Equal(
+            "Audio won't decode (invalid coeff precision), and a checksum doesn't match",
+            FfmpegErrorFormatter.DecodeFailureReason(stderr, 183));
+    }
+
+    // n9.1 on an empty 8 KB download in a folder whose name holds "CRC Error": no checksum was checked.
+    [Fact]
+    public void DecodeFailureReason_makes_no_checksum_claim_from_the_input_path()
+    {
+        string stderr =
+            "[in#0 @ 0x14cfc26cf840] Failed to find two consecutive MPEG audio frames.\n" +
+            "[in#0 @ 0x14cfc26cf080] Error opening input: Invalid data found when processing input\n" +
+            "Error opening input file /downloads/Artist - CRC Error (2020)/01.mp3.\n" +
+            "Error opening input files: Invalid data found when processing input\n";
+
+        Assert.Equal(
+            "Audio won't decode (Failed to find two consecutive MPEG audio frames. | Error opening input: Invalid data found when processing input" +
+            " | Error opening input file /downloads/Artist - CRC Error (2020)/01.mp3. | Error opening input files: Invalid data found when processing input)",
+            FfmpegErrorFormatter.DecodeFailureReason(stderr, 183));
+    }
+
+    [Fact]
+    public void CleanFfmpegErrors_drops_ffmpegs_repeat_line()
+    {
+        Assert.Equal("CRC mismatch!", FfmpegErrorFormatter.CleanFfmpegErrors("[ogg @ 0xbed3a4a579b0] CRC mismatch!\n    Last message repeated 2 times\n"));
     }
 
     [Fact]
@@ -267,6 +361,15 @@ public class FfmpegErrorFormatterTests
         // The exact stderr an old ffmpeg (4.x-6.x) emits for the Solomun/Sambada
         // bad-comment-tag file. Audio decodes clean, so this must NOT read as corrupt.
         string stderr = "Incorrect BOM value\nError reading comment frame, skipped";
+        Assert.Equal(string.Empty, FfmpegErrorFormatter.StripBenignMetadataNoise(stderr));
+    }
+
+    // The cover-art pass on a clean FLAC with two unreadable pictures, under 6.1 and n9.1.
+    [Theory]
+    [InlineData("[flac @ 0xb7ac05aae980] Could not read mimetype from an attached picture.\n    Last message repeated 1 times\n")]
+    [InlineData("[in#0 @ 0x14f86161b840] Could not read mimetype from an attached picture.\n    Last message repeated 1 times\n")]
+    public void StripBenignMetadataNoise_drops_the_repeat_of_a_benign_line(string stderr)
+    {
         Assert.Equal(string.Empty, FfmpegErrorFormatter.StripBenignMetadataNoise(stderr));
     }
 

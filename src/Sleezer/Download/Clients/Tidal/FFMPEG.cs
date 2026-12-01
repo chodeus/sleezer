@@ -55,7 +55,7 @@ namespace NzbDrone.Core.Download.Clients.Tidal
             // -err_detect explode + -xerror + stderr check: same pattern as the
             // corruption scanner. Without this, a partially-corrupt input passes
             // through demuxing silently and we end up with a "successful"
-            // re-mux that's missing frames. See CorruptionScanner.cs for the
+            // re-mux that's missing frames. See FfmpegDecodeCheck.cs for the
             // detailed rationale on why exit code alone is insufficient.
             var (exitCode, _, err, args) = Call(
                 "ffmpeg",

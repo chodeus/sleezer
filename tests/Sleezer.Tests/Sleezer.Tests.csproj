@@ -46,6 +46,9 @@
              LinkBase="SourceUnderTest" />
     <Compile Include="..\..\src\Sleezer\Core\PostProcessing\FfmpegErrorFormatter.cs"
              LinkBase="SourceUnderTest" />
+    <!-- The scanner's own ffmpeg command, which the contract tests run (#270). -->
+    <Compile Include="..\..\src\Sleezer\Core\PostProcessing\FfmpegDecodeCheck.cs"
+             LinkBase="SourceUnderTest" />
     <Compile Include="..\..\src\Sleezer\Core\PostProcessing\CorruptionReport.cs"
              LinkBase="SourceUnderTest" />
     <Compile Include="..\..\src\Sleezer\Core\PostProcessing\CorruptionFailureHandler.cs"
