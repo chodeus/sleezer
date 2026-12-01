@@ -90,6 +90,22 @@ public class CorruptionScannerContractTests : IDisposable
         Assert.Equal(FfmpegErrorFormatter.ChecksumReason, FfmpegErrorFormatter.DecodeFailureReason(stderr, exit));
     }
 
+    // explode makes the decoder reject the frame, not just log it: 4.4 and 7.1+ exit non-zero (all the converter's
+    // check reads), 6.1 prints a follow-on line. Without it every version exits 0 with the CRC line alone.
+    [Fact]
+    public async Task the_first_pass_rejects_a_frame_whose_checksum_fails()
+    {
+        RequireFfmpeg();
+
+        string flipped = Path.Combine(_tmp, "flipped.flac");
+        GenerateNoise(flipped);
+        FlipLastBit(flipped);
+
+        (int exit, string stderr) = await Decode(flipped);
+
+        Assert.True(exit != 0 || stderr.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length > 1, $"exit={exit}\nstderr:\n{stderr}");
+    }
+
     // Cover art ffmpeg can't read fails the first pass at input open; the second pass judges the audio alone.
     [Theory]
     [InlineData(false)]
