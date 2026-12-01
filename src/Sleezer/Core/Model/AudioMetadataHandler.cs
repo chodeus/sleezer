@@ -55,7 +55,7 @@ namespace NzbDrone.Plugin.Sleezer.Core.Model
             { AudioFormat.MP4,    new[] { "-codec:a aac", "-movflags +faststart", "-aac_coder twoloop" } },
             { AudioFormat.AIFF,   new[] { "-codec:a pcm_s16be" } },
             { AudioFormat.OGG,    new[] { "-codec:a libvorbis" } },
-            { AudioFormat.AMR,    new[] { "-codec:a libopencore_amrnb", "-ar 8000" } },
+            { AudioFormat.AMR,    new[] { "-codec:a libopencore_amrnb", "-ar 8000", "-ac 1" } },
             { AudioFormat.WMA,    new[] { "-codec:a wmav2" } }
         };
 
@@ -367,16 +367,14 @@ namespace NzbDrone.Plugin.Sleezer.Core.Model
                     return false;
                 }
 
-                (int verifyExit, string verifyStderr) = await CorruptionScanner.DecodeCheckAsync(
+                string? problem = await FfmpegDecodeCheck.ProblemAsync(
+                    CorruptionScanner.ResolveFfmpegPath(),
                     tempOutputPath,
                     timeoutSeconds: 120,
                     ct: CancellationToken.None);
-                if (verifyExit != 0)
+                if (problem is not null)
                 {
-                    string reason = verifyExit == -1
-                        ? "decode timed out"
-                        : FfmpegErrorFormatter.CleanFfmpegErrors(verifyStderr);
-                    _logger?.Error("FFmpeg convert: output {Path} failed post-conversion decode (exit={ExitCode}) — {Reason}. Leaving original in place.", tempOutputPath, verifyExit, reason);
+                    _logger?.Error("FFmpeg convert: output {Path} failed post-conversion decode — {Reason}. Leaving original in place.", tempOutputPath, problem);
                     try { File.Delete(tempOutputPath); } catch (Exception delEx) { _logger?.Trace(delEx, "Could not delete bad temp output {Path}", tempOutputPath); }
                     return false;
                 }

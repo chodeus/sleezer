@@ -84,46 +84,9 @@ public class CorruptionScanner : ICorruptionScanner
 
             await LogFfmpegVersionOnceAsync(ct);
 
-            (int exitCode, string stderr) = await RunFfmpegDecodeAsync(path, timeoutSeconds, ct);
-            if (exitCode == -1)
-            {
-                _logger.Debug("Corruption scan {Path}: ffmpeg decode timed out after {Timeout}s", path, timeoutSeconds);
-                return new Result(true, $"Decode timed out (>{timeoutSeconds}s)");
-            }
-
-            if (exitCode != 0)
-            {
-                // A malformed cover-art block aborts INPUT OPEN under -err_detect
-                // explode, before -map 0:a limits the scan to audio \u2014 the audio was
-                // never judged. Re-verify without explode so the demuxer skips the
-                // picture; that pass is the authority (verified: decoded audio is
-                // byte-identical to a clean file).
-                if (FfmpegErrorFormatter.IsAttachedPictureFailure(stderr))
-                    return await ReverifyPastAttachedPictureAsync(path, timeoutSeconds, sw, ct);
-
-                _logger.Debug("Corruption scan {Path}: ffmpeg verdict corrupt (exit={ExitCode}) \u2014 {Stderr}", path, exitCode, FfmpegErrorFormatter.LogExcerpt(stderr));
-                return DecodeFailure(stderr, exitCode);
-            }
-
-            // Defence in depth: ffmpeg sometimes exits 0 even with `-xerror -err_detect explode`
-            // when the decoder skips a bad frame in a way that doesn't propagate to the
-            // transcode loop. With `-v error` any output on stderr is by definition an
-            // error-level message \u2014 treat that as corruption regardless of exit code.
-            // ID3v2 tag-parse errors (bad BOM, unreadable comment/lyrics frame) are
-            // logged at error level on older ffmpeg (4.x-6.x) but the demuxer recovers
-            // by skipping the tag - a malformed metadata frame is not audio corruption,
-            // so treating it as corrupt (delete folder + blocklist + re-search) is a
-            // false positive. Strip that noise first; any real decoder error left over
-            // still trips the check and fails closed.
-            string significant = FfmpegErrorFormatter.StripBenignMetadataNoise(stderr);
-            if (!string.IsNullOrWhiteSpace(significant))
-            {
-                _logger.Debug("Corruption scan {Path}: ffmpeg exited 0 but emitted error-level output \u2014 {Stderr}", path, FfmpegErrorFormatter.LogExcerpt(significant));
-                return DecodeFailure(stderr, exitCode);
-            }
-
-            if (!string.IsNullOrWhiteSpace(stderr))
-                _logger.Trace("Corruption scan {Path}: ignored benign ID3 tag-parse noise (malformed metadata tag, audio decoded clean)", path);
+            string? problem = await FfmpegDecodeCheck.ProblemAsync(ResolveFfmpegPath(), path, timeoutSeconds, ct);
+            if (problem is not null)
+                return new Result(true, problem);
 
             _logger.Debug("Corruption scan {Path}: ok in {ElapsedMs}ms", path, sw.ElapsedMilliseconds);
             return new Result(false, null);
@@ -143,42 +106,7 @@ public class CorruptionScanner : ICorruptionScanner
         }
     }
 
-    /// <summary>
-    /// Second decode pass for a file whose cover-art block killed the first one.
-    /// Runs without AV_EF_EXPLODE so the demuxer skips the picture and the AUDIO
-    /// is judged on its own; stays fail-closed — any real decoder error in this
-    /// pass (which exits 0 on recoverable errors, hence the stderr check) is still
-    /// corruption.
-    /// </summary>
-    private async Task<Result> ReverifyPastAttachedPictureAsync(string path, int timeoutSeconds, Stopwatch sw, CancellationToken ct)
-    {
-        (int exitCode, string stderr) = await RunFfmpegDecodeAsync(path, timeoutSeconds, ct, explodeOnError: false);
-
-        if (exitCode == -1)
-        {
-            _logger.Debug("Corruption scan {Path}: art-skipping decode timed out after {Timeout}s", path, timeoutSeconds);
-            return new Result(true, $"Decode timed out (>{timeoutSeconds}s)");
-        }
-
-        string significant = FfmpegErrorFormatter.StripBenignMetadataNoise(stderr);
-        if (exitCode != 0 || !string.IsNullOrWhiteSpace(significant))
-        {
-            _logger.Debug("Corruption scan {Path}: corrupt beyond the attached picture (exit={ExitCode}) — {Stderr}", path, exitCode, FfmpegErrorFormatter.LogExcerpt(stderr));
-            return DecodeFailure(stderr, exitCode);
-        }
-
-        _logger.Info("Corruption scan {Path}: embedded cover art is malformed but the audio decoded clean in {ElapsedMs}ms — keeping the file", path, sw.ElapsedMilliseconds);
-        return new Result(false, null);
-    }
-
-    private static Result DecodeFailure(string stderr, int exitCode) =>
-        new(true, FfmpegErrorFormatter.DecodeFailureReason(stderr, exitCode));
-
-    /// <summary>
-    /// Resolve the ffmpeg binary the scanner will invoke. Public so the post-import
-    /// converter can reuse the exact same resolution + decode logic to verify its
-    /// own outputs (see <see cref="AudioMetadataHandler.TryConvertToFormatAsync"/>).
-    /// </summary>
+    /// <summary>The ffmpeg the scan runs; the converter's output check runs the same one.</summary>
     public static string ResolveFfmpegPath()
     {
         string ffmpegPath = Path.Combine(FFmpeg.ExecutablesPath ?? string.Empty, OperatingSystem.IsWindows() ? "ffmpeg.exe" : "ffmpeg");
@@ -186,13 +114,6 @@ public class CorruptionScanner : ICorruptionScanner
             ffmpegPath = "ffmpeg";
         return ffmpegPath;
     }
-
-    /// <summary>
-    /// Run the same decode-only ffmpeg pass the scanner uses on an arbitrary path.
-    /// Returns (-1, "") on timeout, otherwise (exit code, stderr).
-    /// </summary>
-    public static Task<(int exitCode, string stderr)> DecodeCheckAsync(string path, int timeoutSeconds, CancellationToken ct)
-        => RunFfmpegDecodeAsync(path, timeoutSeconds, ct);
 
     private async Task LogFfmpegVersionOnceAsync(CancellationToken ct)
     {
@@ -237,8 +158,4 @@ public class CorruptionScanner : ICorruptionScanner
             _logger.Debug(ex, "Corruption scan: failed to probe ffmpeg version");
         }
     }
-
-    private static Task<(int exitCode, string stderr)> RunFfmpegDecodeAsync(string path, int timeoutSeconds, CancellationToken ct, bool explodeOnError = true)
-        => FfmpegDecodeCheck.RunAsync(ResolveFfmpegPath(), path, timeoutSeconds, ct, explodeOnError);
-
 }
