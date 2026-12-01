@@ -90,7 +90,7 @@ public class SlskdMixedCodecTests
             AlbumSearch, new SlskdSettings { MatchReleaseTracks = true }, 3);
 
         Assert.True(v.Matched);
-        Assert.Equal(["artist named", "album named", "took the 3 FLAC files, left out 1 AAC"], v.Reasons);
+        Assert.Equal(["artist named", "album named", "kept 3 FLAC, left out 1 AAC"], v.Reasons);
     }
 
     [Fact]
@@ -100,7 +100,7 @@ public class SlskdMixedCodecTests
             Folder(Dir, "01 Lantern Song.m4a", "02 Tidewater.m4a", "03 Salt Road.m4a", "01 Lantern Song.flac", "02 Tidewater.flac", "03 Salt Road.flac"), AlbumSearch, null, 3);
 
         Assert.True(v.Matched);
-        Assert.Equal(["artist named", "album named", "took the 3 FLAC files, left out 3 AAC"], v.Reasons);
+        Assert.Equal(["artist named", "album named", "kept 3 FLAC, left out 3 AAC"], v.Reasons);
         Assert.All(v.FilesToDownload, f => Assert.EndsWith(".flac", f.Filename));
     }
 
@@ -113,16 +113,37 @@ public class SlskdMixedCodecTests
         Assert.Equal(["artist named", "album named"], v.Reasons);
     }
 
-    // The wanted track is the odd codec out: judged after plucking, no codec reason claims the FLAC files.
+    // The wanted track is the odd codec out: its codec is kept, though the FLAC files are lossless.
     [Fact]
-    public void a_single_taken_from_a_mixed_folder_is_judged_on_the_track_taken()
+    public void a_single_from_a_mixed_folder_keeps_the_codec_of_the_wanted_track()
     {
         SlskdFolderVerdict v = Parser.JudgeFolder(Folder(Dir, "01 Tidewater.m4a", "02 Lantern Song.flac", "03 Salt Road.flac"),
             new SlskdSearchData("Moonward", "Tidewater", false, false, 1, null, TrackCount: 1, Tracks: ["Tidewater"], AlbumType: "Single"), null, 1);
 
         Assert.True(v.Matched);
         Assert.Equal("01 Tidewater.m4a", Path.GetFileName(v.FilesToDownload.Single().Filename!.Replace('\\', '/')));
-        Assert.Contains("took 1 of 3 audio files", v.Reasons);
-        Assert.DoesNotContain(v.Reasons, r => r.StartsWith("took the "));
+        Assert.Contains("kept 1 AAC, left out 2 FLAC", v.Reasons);
+    }
+
+    // The same EP in both codecs, listed so the title tie-break alone takes one track of each.
+    [Fact]
+    public void an_ep_held_in_two_codecs_is_taken_whole_in_one()
+    {
+        SlskdFolderVerdict v = Parser.JudgeFolder(Folder(Dir, "01 Lantern Song.m4a", "02 Tidewater.flac", "01 Lantern Song.flac", "02 Tidewater.m4a"),
+            new SlskdSearchData("Moonward", "Glass Harbour", false, false, 1, null, TrackCount: 2, Tracks: ["Lantern Song", "Tidewater"], AlbumType: "EP"), null, 2);
+
+        Assert.True(v.Matched);
+        Assert.Equal(["01 Lantern Song.flac", "02 Tidewater.flac"], v.FilesToDownload.Select(f => Path.GetFileName(f.Filename!.Replace('\\', '/'))).Order());
+    }
+
+    // Only the .m4a names prove the album; the 3 FLAC files a codec choice keeps are unknown tracks.
+    [Fact]
+    public void titles_in_a_codec_left_out_do_not_prove_the_album()
+    {
+        SlskdFolderVerdict v = Parser.JudgeFolder(Folder(@"Music\Unsorted\Rips", "Moonward - Lantern Song.m4a", "Moonward - Tidewater.m4a", "Track 01.flac", "Track 02.flac", "Track 03.flac"),
+            new SlskdSearchData("Moonward", "Glass Harbour", false, false, 1, null, TrackCount: 3, Tracks: ["Lantern Song", "Tidewater", "Salt Road"]), null, 3);
+
+        Assert.False(v.Matched);
+        Assert.False(v.AlbumMatch);
     }
 }
