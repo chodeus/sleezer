@@ -104,7 +104,8 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
             // deleted after parsing, so a /searches/ link is usually dead by then.
             string infoUrl = SlskdUrls.Peer(settings, folderData.Username);
             string? edition = ExtractEdition(folderData.Path)?.ToUpper();
-            bool labelSoulseek = settings?.LabelSoulseekResults == true;
+            // Lidarr reads "[Unknown] [WEB]" as MP3-320 (QualityParser's Unknown-codec branch): a release with no codec gets the label too.
+            bool labelSoulseek = settings?.LabelSoulseekResults == true || Codec == AudioFormat.Unknown;
             // A peer's folder is not a store download: the label drops a WEB claim, but CD/Vinyl/SACD still describe the rip.
             string? labelledMedium = labelSoulseek ? NamedRipMedium(folderData.Path) : null;
 
@@ -609,14 +610,15 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
         private const int PartialSourcePenalty = 1200;  // source holds only some (would stitch)
         private const int AlbumExtractionPenalty = 800; // source is a full album we pluck from
 
-        private static bool IsAudioFile(SlskdFileData f)
-        {
-            // Fall back to the filename when Extension is null OR empty (?? only
-            // catches null), matching GetMostCommonExtension — else an empty
-            // Extension drops a valid track.flac.
-            string? ext = string.IsNullOrEmpty(f.Extension) ? Path.GetExtension(f.Filename) : f.Extension;
-            return AudioFormatHelper.GetAudioCodecFromExtension(ext ?? string.Empty) != AudioFormat.Unknown;
-        }
+        private static bool IsAudioFile(SlskdFileData f) => CodecOf(f) != AudioFormat.Unknown;
+
+        // A null OR empty Extension falls back to the filename (?? only catches null), else a valid track.flac drops.
+        private static AudioFormat CodecOf(SlskdFileData f) =>
+            AudioFormatHelper.GetAudioCodecFromExtension((string.IsNullOrEmpty(f.Extension) ? Path.GetExtension(f.Filename) : f.Extension) ?? string.Empty);
+
+        /// <summary>The distinct codecs the files' extensions name, first seen first; files of no known codec are left out.</summary>
+        private static AudioFormat[] AudioCodecs(IEnumerable<SlskdFileData> files) =>
+            [.. files.Select(CodecOf).Where(c => c != AudioFormat.Unknown).Distinct()];
 
         /// <summary>
         /// Maps wanted track titles onto the folder's files. Returns the files
@@ -825,7 +827,9 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
 
         internal (AudioFormat Codec, int? BitRate, int? BitDepth, int? SampleRate, long TotalSize, int TotalDuration) AnalyzeAudioQuality(IEnumerable<SlskdFileData> directory)
         {
-            string? commonExt = GetMostCommonExtension(directory);
+            // One codec or Unknown; ApplyOneCodec decides a mixed set.
+            AudioFormat[] codecs = AudioCodecs(directory);
+            AudioFormat codec = codecs.Length == 1 ? codecs[0] : AudioFormat.Unknown;
             long totalSize = directory.Sum(f => f.Size);
             int totalDuration = directory.Sum(f => f.Length ?? 0);
 
@@ -851,28 +855,7 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
                 _logger.Trace("Calculated bitrate: {Bitrate}", commonBitRate);
             }
 
-            AudioFormat codec = AudioFormatHelper.GetAudioCodecFromExtension(commonExt ?? "");
-
             return (codec, commonBitRate, commonBitDepth, commonSampleRate, totalSize, totalDuration);
-        }
-
-        public static string? GetMostCommonExtension(IEnumerable<SlskdFileData> files)
-        {
-            List<string?> extensions = files
-                .Select(f => string.IsNullOrEmpty(f.Extension)
-                    ? Path.GetExtension(f.Filename)?.TrimStart('.').ToLowerInvariant()
-                    : f.Extension)
-                .Where(ext => !string.IsNullOrEmpty(ext))
-                .ToList();
-
-            if (extensions.Count == 0)
-                return null;
-
-            return extensions
-                .GroupBy(ext => ext)
-                .OrderByDescending(g => g.Count())
-                .Select(g => g.Key)
-                .FirstOrDefault();
         }
 
         [GeneratedRegex(@"(?ix)

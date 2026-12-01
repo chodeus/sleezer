@@ -34,6 +34,7 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
             JudgeNames(judgement, directory.Key, searchData, settings?.MatchStrictness ?? 0, evidence);
             ApplyRemixGuard(judgement, directory.Key, searchData);
             JudgeSmallTarget(judgement, directory, searchData, settings, expectedTrackCount, evidence);
+            ApplyOneCodec(judgement, expectedTrackCount);
             ApplyReleaseTracks(judgement, directory.Key, searchData, settings, expectedTrackCount, evidence);
 
             _logger.Debug("Match results - Artist: {ArtistMatch}, Album: {AlbumMatch}, TrackEvidence: {Evidence:P0} — {Outcome}: {Reasons}",
@@ -224,6 +225,29 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
 
             judgement.Reject($"Match Release Tracks: {mismatch}");
             _logger.Debug("Match Release Tracks: {Dir} is not the release of {Album} — {Reason}", directoryKey, searchData.Album, mismatch);
+        }
+
+        // After plucking, before Match Release Tracks counts the files. The best codec that alone covers the release
+        // is kept (a bonus .mp4 drops out); with none, or no track count to check, the folder is rejected (#274).
+        private static void ApplyOneCodec(FolderJudgement judgement, int expectedTrackCount)
+        {
+            List<IGrouping<AudioFormat, SlskdFileData>> codecs = [.. judgement.Files.Where(IsAudioFile).GroupBy(CodecOf)];
+            if (codecs.Count < 2)
+                return;
+
+            IGrouping<AudioFormat, SlskdFileData>? kept = codecs
+                .Where(g => expectedTrackCount > 0 && g.Count() >= expectedTrackCount)
+                .OrderBy(g => AudioFormatHelper.IsLossyFormat(g.Key))
+                .ThenByDescending(g => g.Count())
+                .FirstOrDefault();
+            if (kept is null)
+            {
+                judgement.Reject($"mixed codecs ({string.Join(", ", codecs.Select(g => g.Key))})");
+                return;
+            }
+
+            judgement.Files = [.. judgement.Files.Where(f => !IsAudioFile(f) || CodecOf(f) == kept.Key)];
+            judgement.Reasons.Add($"took the {kept.Count()} {kept.Key} files, left out {string.Join(", ", codecs.Where(g => g != kept).Select(g => $"{g.Count()} {g.Key}"))}");
         }
 
         // The verdict while JudgeFolder builds it; each step narrows it.
