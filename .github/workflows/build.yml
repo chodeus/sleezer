@@ -26,7 +26,7 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
@@ -459,6 +459,8 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     needs: build
+    permissions:
+      contents: write  # create the release
     outputs:
       release_url: ${{ steps.release.outputs.url }}
       notes: ${{ steps.excerpt.outputs.notes }}
