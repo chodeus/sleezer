@@ -1,13 +1,13 @@
 # What Sleezer changes
 
-Sleezer started as a merge of the plugins listed under [Credits](../README.md#credits-). This page lists what it does differently from them. Fixes Sleezer ported back from Tubifarry aren't listed.
+Sleezer started as a merge of the plugins listed under [Credits](../README.md#credits-). This page lists what it does differently from them. Fixes Sleezer ported back from Tubifarry, and features Tubifarry has too, aren't listed.
 
 ## Sources
 
 | Source | Started from | What Sleezer adds |
 |---|---|---|
-| Deezer | Lidarr.Plugin.Deezer | Own downloader: DeezNET's decoder left junk bytes on nearly every track. Queue survives restarts. Tracks blocked in your country are skipped at search. |
-| Tidal | Lidarr.Plugin.Tidal | One-click device login. Catches Tidal quietly sending AAC instead of lossless. Failures name your account's country. |
+| Deezer | Lidarr.Plugin.Deezer | Own downloader: DeezNET's decoder left junk bytes on nearly every track. Queue survives restarts. Albums with a track blocked in your country are hidden at search, not failed mid-download. Dropped connections, stalls and rate limits retried. ISRC, copyright and composers tagged. |
+| Tidal | Lidarr.Plugin.Tidal | One-click device login, with tokens kept in Lidarr's settings instead of a file. Catches Tidal quietly sending AAC instead of lossless, or a 30-second preview. Failures name your account's country. |
 | Qobuz | Lidarr.Plugin.Qobuz | A rotated app secret is picked up without a restart. Credentials kept out of logs. Preview-only tracks skipped. Import lists fixed. |
 | Bandcamp | lidarr-plugin-bandcamp | Largely rewritten. Fixes a security hole and multi-GB archives loaded into memory. |
 | Soulseek | Tubifarry | See [Soulseek search](#soulseek-search) and [Downloads and imports](#downloads-and-imports). |
@@ -17,12 +17,12 @@ Sleezer started as a merge of the plugins listed under [Credits](../README.md#cr
 
 | Before | Sleezer |
 |---|---|
-| 44% of searches found nothing | Queries fixed: Unicode punctuation in names, plain `Artist Album` first, no chopped words |
-| Multi-disc shares split per disc | One release |
-| Share ranking never reached Lidarr | Ranking applied, and users who just failed rank lower |
-| Singles stitched from several users | One source per single |
-| A Soulseek user whose download failed was tried again on the next search | That release skips automatic searches for 1 h, then 6 h, then 24 h |
-| A single matched on its one track title alone, even in another artist's folder | One title counts only when the folder names the artist or the album, the file names the artist, or the search has no artist |
+| Unicode punctuation kept in the first query, and fallback queries cut the last letter off longer words | Punctuation normalised, whole words kept, and words split at apostrophes as peers index them |
+| A release whose download just failed only ranked lower | That release skips automatic searches for 1 h, then 6 h, then 24 h |
+| A folder could be checked by its track count only | Optional Match Release Tracks: one file per track, every matchable title in a file name, lengths within 8 s |
+| A folder of mixed codecs was advertised as its majority codec | A release claims a codec only when every file agrees; a mixed folder is judged codec by codec |
+| Soulseek results ended in `[WEB]` when the folder named no source, scoring like a store download | Optional `[Soulseek]` title label and `SOURCE=soulseek` tag, for custom formats |
+| A peer's private-chat check went unanswered | Answered, once per peer every 12 hours (Answer Peer Challenges) |
 
 ## Store search and titles
 
@@ -42,37 +42,35 @@ Store search covers Deezer, Qobuz, Tidal and Bandcamp.
 
 | Before | Sleezer |
 |---|---|
-| Corrupt downloads imported as-is | Files decoded first, and bad downloads re-searched (opt-in per client) |
+| Corrupt downloads imported as-is | Files decoded first, with each frame's checksum checked and a FLAC cut short of its header's length caught; bad downloads re-searched (opt-in per client) |
 | Tags left as the source named them | Retagged to the release Lidarr asked for (opt-in per client) |
 | Store downloads matched to a CD release | Matched to the Digital Media release of the same length |
 | Singles taken from full-album shares failed import | Matched by track title |
 | Store titles with `(feat. X)` failed Lidarr's 80% match | Featured credits ignored when matching |
 | Soulseek files trusted by name alone | Audio fingerprint (AcoustID) checked against the wanted recording: always for singles taken from full-album shares, optionally for every file |
 | "Found multiple artists" stuck forever | Resolved from grab history |
-| Soulseek: restarts, retries and shared folders lost downloads | Downloads resume, retries import, no cross-deletes |
-| Empty download folders pile up | Swept automatically |
+| An album imported short when slskd refused a file or listed no transfer for it | Never imported short |
+| Deezer and Tidal wrote to `<artist>/<album>`, so an album and its title single shared a folder | Each download gets its own folder |
+| Empty folders left behind when a cleanup was missed (a restart, a failed import) | Swept automatically |
 | No provenance | `SOURCE` tag with the store URL; `.cue` and `.log` files kept |
-| Removing a Soulseek grab after a Lidarr restart left the files the tagger had renamed | Deleted: the renamed files are remembered across restarts |
 | Queue Cleaner's Remove deleted everything in the download folder, past the recycle bin | Removes through the download client, which deletes only the download's own files, matched by name and size |
 | Queue Cleaner's Blocklist Only failed the download, so it was removed and searched again | Blocklists only; the item stays queued for a manual import |
 | Queue Cleaner's Rename renamed only the first file | Renames every audio file, under the album's title |
-| FFmpeg conversion ran on every library file at each artist scan, probing each one even with no rule set | A file is converted only when Lidarr imports it into the library, not when a scan finds it there, whether the Lidarr build saves the file before or after the conversion; with no rule set, no file is probed |
-| slskd needed an API key | Optional when slskd's authentication is turned off |
+| FFmpeg conversion probed each imported file, even with no rule set | With no rule set, no file is probed |
 
 ## Blocklist and failures
 
 | Before | Sleezer |
 |---|---|
-| Plugin blocklist entries never matched | They block |
 | Removing a wrong store release blocked one quality | Blocks every quality of that album |
 | A Qobuz album the account can't fully stream was retried at each quality | Blocked once, with the reason |
-| A Soulseek release you removed with blocklist was back an hour later | Blocked until you delete the blocklist entry, as in Lidarr |
 
 ## FFmpeg and more
 
 | Before | Sleezer |
 |---|---|
 | FFmpeg downloaded once, unchecked, never updated | Own static builds, SHA-256 checked, updated daily |
-| Some corrupt files passed the check | Caught, and bad cover art no longer deletes good audio |
-| Search Sniper ignored saved settings and needed a restart | Reads saved settings, applies without a restart |
+| Search Sniper's Cutoff Not Met ignored custom format scores | Counts them |
+| The Deezer plugin had no account health check | A warning when a Deezer or Qobuz account can no longer stream |
+| Deezer and Tidal plugins built for .NET 8 only | A `net10.0` build for Lidarr 4.0 as well |
 | Credentials could end up in logs | Deezer ARL and Tidal/Qobuz tokens masked, so logs are safe to share |

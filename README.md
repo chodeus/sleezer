@@ -14,7 +14,41 @@ A Lidarr plugin adding **Deezer**, **Tidal**, **Qobuz**, **Bandcamp** and **Slsk
 | **Clean imports** | Downloads scanned for corruption and retagged before Lidarr imports them (opt-in per client); Soulseek files fingerprint-checked |
 | **Fails loudly** | Rejections show their reason; blocklists actually block |
 
-Full comparison with the plugins Sleezer started from: [What Sleezer changes](docs/whats-different.md).
+### What Sleezer adds ✨
+
+Sleezer builds on Tubifarry and TrevTV's Deezer and Tidal plugins, and adds:
+
+**Sources**
+
+* Deezer, Tidal, Qobuz and Bandcamp built into the plugin, with a one-click Tidal login.
+* Store results checked against MusicBrainz (artist, title, track count, length) before they're grabbed, with the reason shown when one is turned down.
+* A Deezer decoder that writes clean tracks, a download queue that survives restarts, and retries for dropped connections and rate limits.
+* Tidal downloads checked for what actually arrived: AAC in place of lossless, or a 30-second preview, is failed so Lidarr picks another release.
+* A health warning when a Deezer or Qobuz account can no longer stream.
+
+**Soulseek**
+
+* A release whose download failed sits out automatic searches for 1 h, then 6 h, then 24 h.
+* Albums arrive whole: a file slskd refuses never leaves a short import.
+* Mixed-codec folders judged codec by codec.
+* Optional Match Release Tracks check (one file per track, titles and lengths matched), and a `[Soulseek]` label and `SOURCE=soulseek` tag for custom formats.
+* A peer's private-chat check answered while you download from them.
+
+**Imports**
+
+* Corruption scan with frame checksums, opt-in per client.
+* Pre-import tagging to the release Lidarr asked for, opt-in per client, with AcoustID fingerprint checks for Soulseek files.
+* Deezer, Tidal and Qobuz downloads each in their own folder, tagged with ISRC, copyright and composers.
+
+**Tools**
+
+* Queue Cleaner removes through the download client, keeps Blocklist Only items queued, and renames every file.
+* FFmpeg from Sleezer's own builds, SHA-256 checked and updated daily.
+* Search Sniper counts custom format score in Cutoff Not Met.
+* Logins and API keys masked in logs.
+* Builds for current Lidarr and for Lidarr 4.0 (`net10.0`).
+
+Every change in detail: [What Sleezer changes](docs/whats-different.md).
 
 **Quick links**
 
