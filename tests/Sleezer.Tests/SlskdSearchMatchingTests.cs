@@ -98,6 +98,7 @@ public class SlskdTextProcessorTests
     [InlineData(@"@@x\Artist\Album\01.flac", @"@@x\Artist\Album")]
     [InlineData(@"@@x\Artist\CD Collection\01.flac", @"@@x\Artist\CD Collection")] // not a disc leaf
     [InlineData(@"@@x\Artist\Album (CD1)\01.flac", @"@@x\Artist\Album (CD1)")]     // the download side folds bare leaves only
+    [InlineData("@@x\\Artist\\Album\\CD\u0661\\01.flac", @"@@x\Artist\Album")]       // Arabic-Indic digit
     public void GetMergedDirectoryKey_folds_disc_subfolders(string filename, string expected)
     {
         Assert.Equal(expected, SlskdTextProcessor.GetMergedDirectoryKey(filename));
@@ -219,6 +220,32 @@ public class SlskdTextProcessorTests
     public void Discs_that_do_not_run_from_1_or_name_no_album_keep_their_own_keys(string first, string second)
     {
         Assert.Equal([first, second], Keys(first, second));
+    }
+
+    [Theory]
+    [InlineData(@"@@x\Artist\Album (CD1 of 3)", @"@@x\Artist\Album (CD2 of 3)")] // disc 3 of 3 missing
+    [InlineData(@"@@x\Glass Harbour\CD1 - Instrumentals", @"@@x\Glass Harbour\CD2 - Instrumentals")] // the qualifier stays in each key
+    [InlineData(@"@@x\Glass Harbour\CD1 - Live in Paris", @"@@x\Glass Harbour\CD2 - Live in Paris")]
+    public void Discs_short_of_their_declared_total_or_named_as_a_variant_keep_their_own_keys(string first, string second)
+    {
+        Assert.Equal([first, second], Keys(first, second));
+    }
+
+    [Fact]
+    public void Discs_numbered_in_Arabic_Indic_digits_share_one_key()
+    {
+        Assert.Equal([@"@@x\Artist\Album", @"@@x\Artist\Album"], Keys("@@x\\Artist\\Album (CD\u0661)", "@@x\\Artist\\Album (CD\u0662)"));
+    }
+
+    [Fact]
+    public void An_artwork_only_folder_marked_as_a_disc_does_not_keep_audio_discs_apart()
+    {
+        List<SlskdFileData> files = [File(@"@@x\Artist\Album (CD1)\01.flac"), File(@"@@x\Artist\Album (CD2)\01.flac"), File(@"@@x\Artist\Album [CD1]\cover.jpg")];
+
+        Dictionary<string, string> keys = SlskdTextProcessor.GroupByRelease(files).SelectMany(g => g.Select(f => (f.Filename!, g.Key))).ToDictionary(x => x.Item1, x => x.Key);
+
+        Assert.Equal(@"@@x\Artist\Album", keys[@"@@x\Artist\Album (CD1)\01.flac"]);
+        Assert.Equal(@"@@x\Artist\Album", keys[@"@@x\Artist\Album (CD2)\01.flac"]);
     }
 
     [Fact]
