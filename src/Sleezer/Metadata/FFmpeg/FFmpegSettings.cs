@@ -56,7 +56,7 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
                 return true;
 
             if (AudioFormatHelper.IsLossyFormat(parsedRule.SourceFormat) &&
-                !AudioFormatHelper.IsLossyFormat(parsedRule.TargetFormat))
+                !AudioFormatHelper.IsLossyTarget(parsedRule.TargetFormat))
                 return false;
 
             return true;
@@ -69,14 +69,14 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
                 return false;
 
             // If CBR is specified, target must be a lossy format
-            if (parsedRule.UseCBR && !AudioFormatHelper.IsLossyFormat(parsedRule.TargetFormat))
+            if (parsedRule.UseCBR && !AudioFormatHelper.IsLossyTarget(parsedRule.TargetFormat))
                 return false;
 
             return true;
         }
 
         private static bool IsValidStaticConversion(FFmpegSettings settings) =>
-            AudioFormatHelper.IsLossyFormat((AudioFormat)settings.TargetFormat) || (!settings.ConvertMP3 && !settings.ConvertAAC && !settings.ConvertOpus && !settings.ConvertOther);
+            AudioFormatHelper.IsLossyTarget((AudioFormat)settings.TargetFormat) || (!settings.ConvertMP3 && !settings.ConvertAAC && !settings.ConvertOpus && !settings.ConvertOther);
 
         private static async Task<bool> TestFFmpeg(string ffmpegPath)
         {

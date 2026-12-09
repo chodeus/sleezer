@@ -347,7 +347,7 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
             if (targetMatch.Groups[3].Success && targetMatch.Groups[3].Value == "cbr")
             {
                 // CBR only makes sense for lossy formats
-                if (!AudioFormatHelper.IsLossyFormat(rule.TargetFormat))
+                if (!AudioFormatHelper.IsLossyTarget(rule.TargetFormat))
                 {
                     _logger.Warn("CBR flag is not applicable to lossless format {0}. Lossless formats are inherently variable bitrate.", rule.TargetFormat);
                     return false;
@@ -385,7 +385,7 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
                 return false;
             }
 
-            if (!AudioFormatHelper.IsLossyFormat(rule.TargetFormat))
+            if (!AudioFormatHelper.IsLossyTarget(rule.TargetFormat))
             {
                 if (!AudioMetadataHandler.SupportsBitDepth(rule.TargetFormat, targetValue))
                 {

@@ -180,6 +180,10 @@
         /// </summary>
         public static bool IsLossyFormat(AudioFormat format) => _lossyFormats.Contains(format);
 
+        /// <summary>Whether a conversion to <paramref name="format"/> writes lossy audio.</summary>
+        // An OGG target is encoded as Vorbis; as a source the container can hold FLAC, so the list above leaves it out.
+        public static bool IsLossyTarget(AudioFormat format) => format == AudioFormat.OGG || IsLossyFormat(format);
+
         /// <summary>
         /// Determines the audio format from a given file extension.
         /// </summary>

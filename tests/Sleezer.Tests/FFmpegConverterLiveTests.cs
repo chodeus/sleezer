@@ -50,6 +50,21 @@ public sealed class FFmpegConverterLiveTests : IDisposable
     }
 
     [Fact]
+    public void A_cbr_ogg_target_holds_its_bitrate()
+    {
+        CorruptionScannerContractTests.RequireFfmpeg();
+        string path = Path.Combine(_dir, "noise.flac");
+        CorruptionScannerContractTests.Ffmpeg("-f", "lavfi", "-i", "anoisesrc=d=5:a=0.3:c=pink", "-ar", "48000", "-ac", "2", "-c:a", "flac", path);
+        TrackFile file = new() { Path = path };
+
+        Converter("flac", "ogg:192:cbr").TrackMetadata(new Artist(), file);
+
+        // Pink noise at Vorbis VBR q6 comes out near 150k; pinned to 192k it lands just above, with the container's overhead.
+        Assert.Equal(".ogg", Path.GetExtension(file.Path));
+        Assert.InRange(Format(file.Path, "bit_rate"), 185_000, 210_000);
+    }
+
+    [Fact]
     public void A_bit_depth_key_leaves_a_16_bit_flac_as_it_is()
     {
         CorruptionScannerContractTests.RequireFfmpeg();
@@ -81,7 +96,11 @@ public sealed class FFmpegConverterLiveTests : IDisposable
         return path;
     }
 
-    private static int Stream(string path, string entry)
+    private static int Stream(string path, string entry) => Probe(path, "stream=" + entry);
+
+    private static int Format(string path, string entry) => Probe(path, "format=" + entry);
+
+    private static int Probe(string path, string entry)
     {
         ProcessStartInfo psi = new()
         {
@@ -90,7 +109,7 @@ public sealed class FFmpegConverterLiveTests : IDisposable
             RedirectStandardError = true,
             UseShellExecute = false,
         };
-        foreach (string arg in (string[])["-v", "error", "-select_streams", "a:0", "-show_entries", "stream=" + entry, "-of", "default=nw=1:nk=1", path])
+        foreach (string arg in (string[])["-v", "error", "-select_streams", "a:0", "-show_entries", entry, "-of", "default=nw=1:nk=1", path])
             psi.ArgumentList.Add(arg);
 
         using Process proc = Process.Start(psi)!;

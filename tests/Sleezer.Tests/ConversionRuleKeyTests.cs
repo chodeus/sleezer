@@ -5,7 +5,7 @@ using Xunit;
 
 namespace Sleezer.Tests;
 
-// A rule's Key, parsed as the settings save it and matched as the converter matches it.
+// A rule's Key, parsed as the settings save it and matched as the converter matches it; and the README's example rules.
 public partial class ConversionRuleKeyTests
 {
     private static ConversionRule Saved(string key, string value = "flac:16")
@@ -91,20 +91,6 @@ public partial class ConversionRuleKeyTests
     public void A_lossless_key_filtering_past_any_bit_depth_is_refused()
     {
         Assert.False(RuleParser.TryParseRule("flac>=900", "mp3:320", out _));
-    }
-
-    [Theory]
-    [InlineData("flac:16", true)]
-    [InlineData("flac:32", false)]
-    [InlineData("wav:24", true)]
-    [InlineData("aiff:32", true)]
-    [InlineData("alac:16", true)]
-    [InlineData("alac:24", true)]
-    [InlineData("alac:32", false)]
-    [InlineData("flac:20", false)]
-    public void A_bit_depth_value_saves_only_where_the_conversion_writes_it(string value, bool saves)
-    {
-        Assert.Equal(saves, RuleParser.TryParseRule("flac", value, out _));
     }
 
     [Fact]

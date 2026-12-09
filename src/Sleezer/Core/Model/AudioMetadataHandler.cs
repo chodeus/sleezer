@@ -134,6 +134,15 @@ namespace NzbDrone.Plugin.Sleezer.Core.Model
             {
                 AudioFormat.WMA,
                 bitrate => ["-b:a", $"{bitrate}k"]
+            },
+            {
+                // libvorbis holds a bitrate only when its minimum and maximum are pinned to it.
+                AudioFormat.Vorbis,
+                bitrate => ["-b:a", $"{bitrate}k", "-minrate", $"{bitrate}k", "-maxrate", $"{bitrate}k"]
+            },
+            {
+                AudioFormat.OGG,
+                bitrate => ["-b:a", $"{bitrate}k", "-minrate", $"{bitrate}k", "-maxrate", $"{bitrate}k"]
             }
         };
 
@@ -318,7 +327,7 @@ namespace NzbDrone.Plugin.Sleezer.Core.Model
                 foreach (string parameter in BaseConversionParameters[audioFormat])
                     conversion.AddParameter(parameter);
 
-                if (AudioFormatHelper.IsLossyFormat(audioFormat))
+                if (AudioFormatHelper.IsLossyTarget(audioFormat))
                 {
                     int bitrate = targetBitrate ?? AudioFormatHelper.GetDefaultBitrate(audioFormat);
                     bitrate = AudioFormatHelper.ClampBitrate(audioFormat, bitrate);
@@ -348,7 +357,7 @@ namespace NzbDrone.Plugin.Sleezer.Core.Model
                     _logger?.Trace($"Applied {mode} quality parameters for {audioFormat} at {bitrate}kbps: {string.Join(", ", qualityParams)}");
                 }
 
-                if (!AudioFormatHelper.IsLossyFormat(audioFormat) &&
+                if (!AudioFormatHelper.IsLossyTarget(audioFormat) &&
                     BitDepthParameters.ContainsKey(audioFormat) &&
                     targetBitDepth.HasValue)
                 {

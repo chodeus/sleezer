@@ -44,7 +44,7 @@ Sleezer builds on Tubifarry and TrevTV's Deezer and Tidal plugins, and adds:
 
 * Queue Cleaner removes through the download client, keeps Blocklist Only items queued, and renames every file.
 * FFmpeg from Sleezer's own builds, SHA-256 checked and updated daily.
-* FFmpeg conversion to WAV or AIFF keeps the bit depth and sample rate, and `ogg` and `mp4` rules match Vorbis and AAC files.
+* FFmpeg conversion to WAV or AIFF keeps the bit depth and sample rate, an OGG target takes a bitrate and `:cbr`, and `ogg` and `mp4` rules match Vorbis and AAC files.
 * Search Sniper counts custom format score in Cutoff Not Met.
 * Logins and API keys masked in logs.
 * Builds for current Lidarr and for Lidarr 4.0 (`net10.0`).
