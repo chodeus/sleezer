@@ -389,15 +389,19 @@ public class SlskdDownloadItem
     }
 
     /// <summary>
-    /// Local album folder name for a multi-disc item: the leaf of its discs'
-    /// common release key (disc folders folded away). Falls back to the
+    /// Local album folder name for a multi-disc item: the leaf of the common
+    /// remote parent directory (disc subfolders folded away). Falls back to the
     /// item ID when the share layout gives no usable name.
     /// </summary>
     public string LocalAlbumFolderName()
     {
-        HashSet<string> mergedKeys = new(
-            SlskdTextProcessor.GetReleaseDirectoryKeys(FileData.Select(f => SlskdTextProcessor.GetDirectoryFromFilename(f.Filename))).Values.Where(key => key.Length > 0),
-            StringComparer.OrdinalIgnoreCase);
+        HashSet<string> mergedKeys = new(StringComparer.OrdinalIgnoreCase);
+        foreach (SlskdFileData file in FileData)
+        {
+            string key = SlskdTextProcessor.GetMergedDirectoryKey(file.Filename);
+            if (!string.IsNullOrEmpty(key))
+                mergedKeys.Add(key);
+        }
 
         string leaf = mergedKeys.Count == 1 ? LeafOf(mergedKeys.First()) : "";
         return leaf is "" or "." or ".." ? ID : leaf;
@@ -470,8 +474,10 @@ public class SlskdDownloadItem
             .SelectMany(d => d.Files!)
             .ToList();
 
-        // When every directory is a disc of one album (Album\CD1 + Album\CD2, Album (CD1) + Album (CD2)), report its key.
-        List<string> mergedParents = SlskdTextProcessor.GetReleaseDirectoryKeys(_remoteDirectories.Keys).Values
+        // Fold each directory's disc-leaf away; when they all share one parent
+        // (the normal Album\CD1 + Album\CD2 case) report that parent.
+        List<string> mergedParents = _remoteDirectories.Keys
+            .Select(key => SlskdTextProcessor.GetMergedDirectoryKey(key + "\\x"))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
         string commonParent = mergedParents.Count == 1 ? mergedParents[0] : _remoteDirectories.Keys.First();

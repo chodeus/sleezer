@@ -77,8 +77,9 @@ public class SlskdDestinationRecoveryTests
             item.GetFullFolderPath(new NzbDrone.Common.Disk.OsPath("/downloads")).FullPath);
     }
 
+    // Not the album name: a folder of that name can belong to another grab.
     [Fact]
-    public void Without_a_known_subdirectory_a_sibling_disc_item_resolves_to_its_album_name()
+    public void Without_a_known_subdirectory_a_sibling_disc_item_resolves_to_its_own_id()
     {
         SlskdDownloadItem item = NewItem(
             @"@@x\media\Moonward\Glass Harbour (CD1)\01 - Lantern Song.flac",
@@ -86,12 +87,13 @@ public class SlskdDestinationRecoveryTests
 
         Assert.True(item.IsMultiDirectory);
         Assert.Equal(
-            Path.Combine("/downloads", "Glass Harbour"),
+            Path.Combine("/downloads", item.ID),
             item.GetFullFolderPath(new NzbDrone.Common.Disk.OsPath("/downloads")).FullPath);
     }
 
+    // Not the album name: that path can be another grab's directory, and events match on it.
     [Fact]
-    public void A_sibling_disc_item_reports_its_album_as_its_directory()
+    public void A_sibling_disc_item_reports_a_directory_it_downloads_from()
     {
         const string Disc1 = @"@@x\media\Moonward\Glass Harbour (CD1)\01 - Lantern Song.flac";
         const string Disc2 = @"@@x\media\Moonward\Glass Harbour (CD2)\01 - Saltmarsh.flac";
@@ -100,7 +102,7 @@ public class SlskdDestinationRecoveryTests
         item.SlskdDownloadDirectory = new SlskdDownloadDirectory(@"@@x\media\Moonward\Glass Harbour (CD1)", 1, [CompletedFile(Disc1, null)]);
         item.SlskdDownloadDirectory = new SlskdDownloadDirectory(@"@@x\media\Moonward\Glass Harbour (CD2)", 1, [CompletedFile(Disc2, null)]);
 
-        Assert.Equal(@"@@x\media\Moonward\Glass Harbour", item.SlskdDownloadDirectory!.Directory);
+        Assert.Equal(@"@@x\media\Moonward\Glass Harbour (CD1)", item.SlskdDownloadDirectory!.Directory);
         Assert.Equal(2, item.SlskdDownloadDirectory.Files!.Count);
     }
 

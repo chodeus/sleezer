@@ -92,10 +92,25 @@ public class QueryBuilderTests
 
 public class SlskdTextProcessorTests
 {
+    [Theory]
+    [InlineData(@"@@x\Artist\Album\CD1\01.flac", @"@@x\Artist\Album")]
+    [InlineData(@"@@x\Artist\Album\Disc 2\01.flac", @"@@x\Artist\Album")]
+    [InlineData(@"@@x\Artist\Album\01.flac", @"@@x\Artist\Album")]
+    [InlineData(@"@@x\Artist\CD Collection\01.flac", @"@@x\Artist\CD Collection")] // not a disc leaf
+    [InlineData(@"@@x\Artist\Album (CD1)\01.flac", @"@@x\Artist\Album (CD1)")]     // the download side folds bare leaves only
+    public void GetMergedDirectoryKey_folds_disc_subfolders(string filename, string expected)
+    {
+        Assert.Equal(expected, SlskdTextProcessor.GetMergedDirectoryKey(filename));
+    }
+
+    private static SlskdFileData File(string filename) => new(filename, null, 16, 30_000_000, 300, Path.GetExtension(filename), 44100, 0, false);
+
+    // One audio file per directory; the group key each directory's file lands under.
     private static string[] Keys(params string[] directories)
     {
-        IReadOnlyDictionary<string, string> keys = SlskdTextProcessor.GetReleaseDirectoryKeys(directories);
-        return [.. directories.Select(d => keys[d])];
+        List<SlskdFileData> files = [.. directories.Select(d => File(d.Length == 0 ? "01.flac" : $@"{d}\01.flac"))];
+        Dictionary<SlskdFileData, string> keys = SlskdTextProcessor.GroupByRelease(files).SelectMany(g => g.Select(f => (f, g.Key))).ToDictionary(x => x.f, x => x.Key);
+        return [.. files.Select(f => keys[f])];
     }
 
     [Theory]
@@ -174,10 +189,36 @@ public class SlskdTextProcessorTests
     }
 
     [Fact]
-    public void Named_discs_beside_files_in_their_album_folder_keep_their_own_keys()
+    public void Named_discs_beside_audio_in_their_album_folder_keep_their_own_keys()
     {
         string[] directories = [@"@@x\Album", @"@@x\Album\CD1 - One", @"@@x\Album\CD2 - Two"];
         Assert.Equal(directories, Keys(directories));
+    }
+
+    [Fact]
+    public void Artwork_in_the_album_folder_does_not_keep_named_discs_apart()
+    {
+        List<SlskdFileData> files = [File(@"@@x\Album (2CD)\cover.jpg"), File(@"@@x\Album (2CD)\CD1 - One\01.flac"), File(@"@@x\Album (2CD)\CD2 - Two\01.flac")];
+
+        IGrouping<string, SlskdFileData> release = Assert.Single(SlskdTextProcessor.GroupByRelease(files));
+
+        Assert.Equal(@"@@x\Album (2CD)", release.Key);
+        Assert.Equal(3, release.Count());
+    }
+
+    [Fact]
+    public void A_bare_disc_and_a_named_disc_share_their_album_folder()
+    {
+        Assert.Equal([@"@@x\Album", @"@@x\Album"], Keys(@"@@x\Album\CD1", @"@@x\Album\CD2 - Bonus Tracks"));
+    }
+
+    [Theory]
+    [InlineData(@"@@x\Covermounts\CD 12 - Summer", @"@@x\Covermounts\CD 13 - Winter")] // two releases, not discs 1 and 2
+    [InlineData(@"@@x\Artist\Album (CD2)", @"@@x\Artist\Album (CD3)")]                 // no disc 1
+    [InlineData(@"@@x\Artist\- (CD1)", @"@@x\Artist\- (CD2)")]                         // no album name left
+    public void Discs_that_do_not_run_from_1_or_name_no_album_keep_their_own_keys(string first, string second)
+    {
+        Assert.Equal([first, second], Keys(first, second));
     }
 
     [Fact]

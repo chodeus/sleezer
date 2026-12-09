@@ -20,7 +20,7 @@ Sleezer started as a merge of the plugins listed under [Credits](../README.md#cr
 | Unicode punctuation kept in the first query, and fallback queries cut the last letter off longer words | Punctuation normalised, whole words kept, and words split at apostrophes as peers index them |
 | A release whose download just failed only ranked lower | That release skips automatic searches for 1 h, then 6 h, then 24 h |
 | A folder could be checked by its track count only | Optional Match Release Tracks: one file per track, every matchable title in a file name, lengths within 8 s |
-| A multi-disc album whose disc folders carry names (`CD2 - Saturday`) was split into one result per disc, each too short to grab | Named disc folders found side by side are one result |
+| A multi-disc album whose disc folders carry names (`CD2 - Saturday`) was split into one result per disc, each too short to grab | Named disc folders of one album, discs 1 to N, are one result |
 | A folder of mixed codecs was advertised as its majority codec | A release claims a codec only when every file agrees; a mixed folder is judged codec by codec |
 | Soulseek results ended in `[WEB]` when the folder named no source, scoring like a store download | Optional `[Soulseek]` title label and `SOURCE=soulseek` tag, for custom formats |
 | A peer's private-chat check went unanswered | Answered, once per peer every 12 hours (Answer Peer Challenges) |
