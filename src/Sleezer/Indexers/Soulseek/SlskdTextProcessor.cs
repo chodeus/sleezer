@@ -274,7 +274,7 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
             return ParseDiscFolder(directory) is { Bare: true } disc ? disc.Key : directory;
         }
 
-        /// <summary>Groups one peer's files into releases: the disc folders of one album share one key.</summary>
+        /// <summary>Groups one peer's files into releases; disc folders that pass the checks below share their album's key.</summary>
         public static IEnumerable<IGrouping<string, SlskdFileData>> GroupByRelease(IEnumerable<SlskdFileData> files)
         {
             List<SlskdFileData> list = [.. files];
