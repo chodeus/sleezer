@@ -270,22 +270,68 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
         public static bool IsDiscFolderName(string? name) =>
             !string.IsNullOrWhiteSpace(name) && DiscFolderRegex().IsMatch(name.Trim());
 
-        /// <summary>
-        /// Directory key for grouping search-result files into releases. Files
-        /// inside a disc subfolder (Album\CD1, Album\Disc 2) group under the
-        /// parent album folder, so multi-disc shares surface as one release
-        /// instead of per-disc fragments that fail track-count filtering.
-        /// </summary>
-        public static string GetMergedDirectoryKey(string? filename)
+        /// <summary>Groups one peer's files into releases: see <see cref="GetReleaseDirectoryKeys"/>.</summary>
+        public static IEnumerable<IGrouping<string, SlskdFileData>> GroupByRelease(IEnumerable<SlskdFileData> files)
         {
-            string directory = GetDirectoryFromFilename(filename);
-            int lastSeparatorIndex = directory.LastIndexOfAny(PathSeparators);
-            if (lastSeparatorIndex < 0)
-                return directory;
+            List<SlskdFileData> list = [.. files];
+            IReadOnlyDictionary<string, string> keys = GetReleaseDirectoryKeys(list.Select(f => GetDirectoryFromFilename(f.Filename)));
+            return list.GroupBy(f => keys[GetDirectoryFromFilename(f.Filename)]);
+        }
 
-            return IsDiscFolderName(directory[(lastSeparatorIndex + 1)..])
-                ? directory[..lastSeparatorIndex]
-                : directory;
+        /// <summary>Release key per directory: the disc folders of one album share one key.</summary>
+        public static IReadOnlyDictionary<string, string> GetReleaseDirectoryKeys(IEnumerable<string> directories)
+        {
+            Dictionary<string, string> keys = new(StringComparer.Ordinal);
+            List<DiscFolder> discs = [];
+            foreach (string directory in directories)
+            {
+                if (keys.ContainsKey(directory))
+                    continue;
+                keys[directory] = directory;
+
+                int separator = directory.LastIndexOfAny(PathSeparators);
+                if (separator < 0)
+                    continue;
+                string parent = directory[..separator];
+                string leaf = directory[(separator + 1)..].Trim();
+
+                if (IsDiscFolderName(leaf))
+                    keys[directory] = parent;
+                else if (ParseDiscFolder(directory, separator, leaf) is DiscFolder disc)
+                    discs.Add(disc);
+            }
+
+            // Unlike a bare CD1 leaf, these never join a key another folder has: "Album" beside "Album (CD1)" is another edition.
+            HashSet<string> taken = new(keys.Values, StringComparer.OrdinalIgnoreCase);
+            foreach (IGrouping<string, DiscFolder> album in discs.GroupBy(d => d.Key, StringComparer.OrdinalIgnoreCase))
+            {
+                List<DiscFolder> folders = [.. album];
+                if (folders.Count < 2 || folders.DistinctBy(d => d.Number).Count() != folders.Count || taken.Contains(folders[0].Key))
+                    continue;
+                foreach (DiscFolder folder in folders)
+                    keys[folder.Directory] = folders[0].Key;
+            }
+
+            return keys;
+        }
+
+        private sealed record DiscFolder(string Directory, string Key, int Number);
+
+        // Named disc ("CD2 - Saturday"): keyed by its album folder. Else the leaf without its marker, beside it.
+        private static DiscFolder? ParseDiscFolder(string directory, int separator, string leaf)
+        {
+            Match leading = LeadingDiscMarkerRegex().Match(leaf);
+            if (leading.Success)
+                return new DiscFolder(directory, directory[..separator], int.Parse(leading.Groups["disc"].Value));
+
+            Match marker = DiscMarkerRegex().Match(leaf);
+            if (!marker.Success)
+                return null;
+
+            string album = leaf.Remove(marker.Index, marker.Length).Trim();
+            return album.Any(char.IsLetterOrDigit)
+                ? new DiscFolder(directory, directory[..(separator + 1)] + album, int.Parse(marker.Groups["disc"].Value))
+                : null;
         }
 
         public static HashSet<string> ParseListContent(string content)
@@ -303,15 +349,15 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
         [GeneratedRegex(@"^(?:cd|disc|disk|dvd)\s*[-_. ]?\s*\d{1,2}$", RegexOptions.IgnoreCase | RegexOptions.Compiled)]
         private static partial Regex DiscFolderRegex();
 
+        private const string DiscMarker = @"(?:cd|disc|disk)\s*[-_.#]?\s*(?<disc>[0-9]{1,2})(?:\s*of\s*[0-9]{1,2})?";
 
+        [GeneratedRegex(@"^(?:[(\[{]\s*" + DiscMarker + @"\s*[)\]}]|" + DiscMarker + @"(?=[\s\-_.:\u2013\u2014]))[\s\-_.:\u2013\u2014]*\S",
+            RegexOptions.IgnoreCase | RegexOptions.ExplicitCapture | RegexOptions.Compiled)]
+        private static partial Regex LeadingDiscMarkerRegex();
 
-
-
-
-
-
-
-
-
+        // Alone in brackets anywhere ("[Disc 2] 2011"), or bare at the end before bracketed tags only ("- CD1 (Live)"). "3CD", "(incl. CD3)" are not discs.
+        [GeneratedRegex(@"[\s\-_.,\u2013\u2014]*(?:[(\[{]\s*" + DiscMarker + @"\s*[)\]}]|(?<=[\s\-_.,\u2013\u2014])" + DiscMarker + @"(?=(?:\s*[(\[{][^)\]}]*[)\]}])*\s*$))",
+            RegexOptions.IgnoreCase | RegexOptions.ExplicitCapture | RegexOptions.Compiled)]
+        private static partial Regex DiscMarkerRegex();
     }
 }

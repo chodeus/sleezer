@@ -184,7 +184,7 @@ public class ComparableTextTests
             new($@"{folder}\02 - Salt Road.flac", null, 16, 30_000_000, 200, ".flac", 44100, 0, false),
         ];
         AlbumData album = Parser.CreateAlbumData(
-            files.GroupBy(f => SlskdTextProcessor.GetMergedDirectoryKey(f.Filename)).Single(),
+            SlskdTextProcessor.GroupByRelease(files).Single(),
             new SlskdSearchData("Moonward", "U.F.O.", false, false, 1, null, TrackCount: 1, Tracks: ["U.F.O."], AlbumType: "Single"),
             new SlskdFolderData(folder, "Moonward", "U.F.O", "2001", "peer", true, 1_000_000, 0, [], 0, 0, files.Count, [], 0),
             new SlskdSettings(),
@@ -281,7 +281,7 @@ public class ComparableTextTests
     {
         List<SlskdFileData> files = [new($@"{folder}\01 Track.flac", null, 16, 30_000_000, 212, ".flac", 44100, 0, false)];
         AlbumData data = Parser.CreateAlbumData(
-            files.GroupBy(f => SlskdTextProcessor.GetMergedDirectoryKey(f.Filename)).Single(),
+            SlskdTextProcessor.GroupByRelease(files).Single(),
             new SlskdSearchData(artist, album, false, false, 1, null),
             new SlskdFolderData(folder, artist, album, "", "peer", true, 1_000_000, 0, [], 0, 0, 0, [], 0),
             new SlskdSettings(),

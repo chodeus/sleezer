@@ -92,14 +92,92 @@ public class QueryBuilderTests
 
 public class SlskdTextProcessorTests
 {
-    [Theory]
-    [InlineData(@"@@x\Artist\Album\CD1\01.flac", @"@@x\Artist\Album")]
-    [InlineData(@"@@x\Artist\Album\Disc 2\01.flac", @"@@x\Artist\Album")]
-    [InlineData(@"@@x\Artist\Album\01.flac", @"@@x\Artist\Album")]
-    [InlineData(@"@@x\Artist\CD Collection\01.flac", @"@@x\Artist\CD Collection")] // not a disc leaf
-    public void GetMergedDirectoryKey_folds_disc_subfolders(string filename, string expected)
+    private static string[] Keys(params string[] directories)
     {
-        Assert.Equal(expected, SlskdTextProcessor.GetMergedDirectoryKey(filename));
+        IReadOnlyDictionary<string, string> keys = SlskdTextProcessor.GetReleaseDirectoryKeys(directories);
+        return [.. directories.Select(d => keys[d])];
+    }
+
+    [Theory]
+    [InlineData(@"@@x\Artist\Album\CD1", @"@@x\Artist\Album")]
+    [InlineData(@"@@x\Artist\Album\Disc 2", @"@@x\Artist\Album")]
+    [InlineData(@"@@x\Artist\Album", @"@@x\Artist\Album")]
+    [InlineData(@"@@x\Artist\CD Collection", @"@@x\Artist\CD Collection")] // not a disc leaf
+    [InlineData(@"@@x\Artist\Album (CD1)", @"@@x\Artist\Album (CD1)")]
+    [InlineData(@"@@x\complete\CD1 - Mixed by One", @"@@x\complete\CD1 - Mixed by One")]
+    [InlineData(@"@@x", @"@@x")]
+    [InlineData("", "")]
+    public void A_folder_alone_folds_only_a_bare_disc_leaf(string directory, string expected)
+    {
+        Assert.Equal([expected], Keys(directory));
+    }
+
+    [Theory]
+    [InlineData("Album (CD1)", "Album (CD2)", "Album")]
+    [InlineData("Album [Disc 1]", "Album {disc 2}", "Album")]
+    [InlineData("Greatest Hits CD1", "Greatest Hits CD2", "Greatest Hits")]
+    [InlineData("Album - disc1", "Album - disc2", "Album")]
+    [InlineData("Album – CD1", "Album – CD2", "Album")]
+    [InlineData("Artist-1997-Album.Name.CD1", "Artist-1997-Album.Name.CD2", "Artist-1997-Album.Name")]
+    [InlineData("Album Name! Disc 1", "Album Name! Disc 2", "Album Name!")]
+    [InlineData("Live At Somewhere - CD1 (Live)", "Live At Somewhere - CD2 (Live)", "Live At Somewhere (Live)")]
+    [InlineData("Album (CD 1 of 2)", "Album (CD 2 of 2)", "Album")]
+    [InlineData("Label - Album [Disc 1] 2011 [MP3 @ 320](x)", "Label - Album [Disc 2] 2011 [MP3 @ 320](x)", "Label - Album 2011 [MP3 @ 320](x)")]
+    [InlineData("Album (cd1)", "ALBUM (CD2)", "Album")]
+    public void Sibling_disc_folders_of_one_album_share_its_name_as_their_key(string disc1, string disc2, string album)
+    {
+        Assert.Equal([$@"@@x\Artist\{album}", $@"@@x\Artist\{album}"], Keys($@"@@x\Artist\{disc1}", $@"@@x\Artist\{disc2}"));
+    }
+
+    [Theory]
+    [InlineData("CD1 - Mixed by One", "CD2 - Mixed by Two")]
+    [InlineData("(Disc 1) First Title", "(Disc 2) Second Title")]
+    [InlineData("CD1-First Title", "Disc 2 - Second Title")]
+    public void Named_disc_folders_share_their_album_folder_as_their_key(string disc1, string disc2)
+    {
+        Assert.Equal([@"@@x\Album (2CD)", @"@@x\Album (2CD)"], Keys($@"@@x\Album (2CD)\{disc1}", $@"@@x\Album (2CD)\{disc2}"));
+    }
+
+    [Fact]
+    public void Three_disc_folders_with_forward_slashes_share_one_key()
+    {
+        Assert.Equal(["music/Artist/Album", "music/Artist/Album", "music/Artist/Album"],
+            Keys("music/Artist/Album (CD1)", "music/Artist/Album (CD2)", "music/Artist/Album (CD3)"));
+    }
+
+    [Theory]
+    [InlineData("Album [Label CD 11 AX] CD", "Album [Label CD 12 AX] CD")] // catalogue numbers
+    [InlineData("Album [Label CD 11] 3CD", "Album [Label CD 12] 3CD")]
+    [InlineData("Album (incl. CD3)", "Album (incl. CD4)")]
+    [InlineData("ABCD 2", "ABCD 3")]                                       // no separator before "CD"
+    [InlineData("Album (CD1)", "Album [CD1]")]                             // the same disc twice
+    [InlineData("First Album (CD1)", "Second Album (CD2)")]
+    [InlineData("Album box cd1 First Title", "Album box cd2 Second Title")] // a bare marker mid-name is not read
+    public void Folders_that_are_not_discs_of_one_album_keep_their_own_keys(string first, string second)
+    {
+        string[] directories = [$@"@@x\Artist\{first}", $@"@@x\Artist\{second}"];
+        Assert.Equal(directories, Keys(directories));
+    }
+
+    [Fact]
+    public void Disc_folders_under_different_parents_keep_their_own_keys()
+    {
+        string[] directories = [@"@@x\One\Album (CD1)", @"@@x\Two\Album (CD2)"];
+        Assert.Equal(directories, Keys(directories));
+    }
+
+    [Fact]
+    public void A_plain_edition_beside_two_disc_folders_stays_apart_from_them()
+    {
+        string[] directories = [@"@@x\Artist\Album", @"@@x\Artist\Album (CD1)", @"@@x\Artist\Album (CD2)"];
+        Assert.Equal(directories, Keys(directories));
+    }
+
+    [Fact]
+    public void Named_discs_beside_files_in_their_album_folder_keep_their_own_keys()
+    {
+        string[] directories = [@"@@x\Album", @"@@x\Album\CD1 - One", @"@@x\Album\CD2 - Two"];
+        Assert.Equal(directories, Keys(directories));
     }
 
     [Fact]

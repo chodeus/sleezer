@@ -77,6 +77,33 @@ public class SlskdDestinationRecoveryTests
             item.GetFullFolderPath(new NzbDrone.Common.Disk.OsPath("/downloads")).FullPath);
     }
 
+    [Fact]
+    public void Without_a_known_subdirectory_a_sibling_disc_item_resolves_to_its_album_name()
+    {
+        SlskdDownloadItem item = NewItem(
+            @"@@x\media\Moonward\Glass Harbour (CD1)\01 - Lantern Song.flac",
+            @"@@x\media\Moonward\Glass Harbour (CD2)\01 - Saltmarsh.flac");
+
+        Assert.True(item.IsMultiDirectory);
+        Assert.Equal(
+            Path.Combine("/downloads", "Glass Harbour"),
+            item.GetFullFolderPath(new NzbDrone.Common.Disk.OsPath("/downloads")).FullPath);
+    }
+
+    [Fact]
+    public void A_sibling_disc_item_reports_its_album_as_its_directory()
+    {
+        const string Disc1 = @"@@x\media\Moonward\Glass Harbour (CD1)\01 - Lantern Song.flac";
+        const string Disc2 = @"@@x\media\Moonward\Glass Harbour (CD2)\01 - Saltmarsh.flac";
+        SlskdDownloadItem item = NewItem(Disc1, Disc2);
+
+        item.SlskdDownloadDirectory = new SlskdDownloadDirectory(@"@@x\media\Moonward\Glass Harbour (CD1)", 1, [CompletedFile(Disc1, null)]);
+        item.SlskdDownloadDirectory = new SlskdDownloadDirectory(@"@@x\media\Moonward\Glass Harbour (CD2)", 1, [CompletedFile(Disc2, null)]);
+
+        Assert.Equal(@"@@x\media\Moonward\Glass Harbour", item.SlskdDownloadDirectory!.Directory);
+        Assert.Equal(2, item.SlskdDownloadDirectory.Files!.Count);
+    }
+
     private static SlskdDownloadFile CompletedFile(string filename, string? batchId, string state = "Completed, Succeeded") => new(
         Id: "id", Username: "peer", Direction: "Download", Filename: filename, Size: 1000, StartOffset: 0,
         State: state, RequestedAt: DateTime.UtcNow, EnqueuedAt: DateTime.UtcNow, StartedAt: DateTime.UtcNow,

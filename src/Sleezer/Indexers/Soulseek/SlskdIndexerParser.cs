@@ -103,7 +103,7 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
 
                     IEnumerable<SlskdFileData> filteredFiles = SlskdFileData.GetFilteredFiles(response.Files, Settings.OnlyAudioFiles, Settings.IncludeFileExtensions);
 
-                    foreach (IGrouping<string, SlskdFileData> directoryGroup in filteredFiles.GroupBy(f => SlskdTextProcessor.GetMergedDirectoryKey(f.Filename)))
+                    foreach (IGrouping<string, SlskdFileData> directoryGroup in SlskdTextProcessor.GroupByRelease(filteredFiles))
                     {
                         if (string.IsNullOrEmpty(directoryGroup.Key))
                             continue;

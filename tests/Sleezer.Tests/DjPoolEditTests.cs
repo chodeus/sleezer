@@ -123,7 +123,7 @@ public class DjPoolEditTests
         List<SlskdFileData> files = [new SlskdFileData(@"Music\Moonward\Lantern Song\" + fileName, null, 16, 9_000_000, 210, ".mp3", 44100, 0, false)];
         SlskdSearchData search = new("Moonward", "Lantern Song", false, false, 1, null, TrackCount: 1, Tracks: ["Lantern Song"], AlbumType: "Single");
 
-        SlskdFolderVerdict verdict = new SlskdItemsParser(LogManager.GetLogger("tests")).JudgeFolder(files.GroupBy(f => SlskdTextProcessor.GetMergedDirectoryKey(f.Filename)).Single(), search, null, 1);
+        SlskdFolderVerdict verdict = new SlskdItemsParser(LogManager.GetLogger("tests")).JudgeFolder(SlskdTextProcessor.GroupByRelease(files).Single(), search, null, 1);
 
         Assert.Equal(matched, verdict.Matched);
     }

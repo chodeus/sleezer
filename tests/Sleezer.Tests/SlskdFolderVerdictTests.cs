@@ -12,7 +12,7 @@ public class SlskdFolderVerdictTests
     private static SlskdFolderVerdict Judge(string folder, string[] fileNames, SlskdSearchData search, SlskdSettings? settings = null, int expected = 0)
     {
         List<SlskdFileData> files = [.. fileNames.Select((n, i) => new SlskdFileData($@"{folder}\{n}", null, 16, 30_000_000 + i, 210 + i, ".flac", 44100, 0, false))];
-        return Parser.JudgeFolder(files.GroupBy(f => SlskdTextProcessor.GetMergedDirectoryKey(f.Filename)).Single(), search, settings, expected);
+        return Parser.JudgeFolder(SlskdTextProcessor.GroupByRelease(files).Single(), search, settings, expected);
     }
 
     [Fact]
@@ -24,6 +24,26 @@ public class SlskdFolderVerdictTests
 
         Assert.False(v.Matched);
         Assert.Contains("holds none of the wanted tracks", v.Reasons);
+    }
+
+    [Fact]
+    public void an_album_shared_as_two_sibling_disc_folders_is_one_matching_release()
+    {
+        string[] names =
+        [
+            @"Music\Moonward\Glass Harbour (CD1)\01 Lantern Song.flac", @"Music\Moonward\Glass Harbour (CD1)\02 Tidewater.flac",
+            @"Music\Moonward\Glass Harbour (CD2)\01 Saltmarsh.flac", @"Music\Moonward\Glass Harbour (CD2)\02 Low Bells.flac",
+        ];
+        List<SlskdFileData> files = [.. names.Select((n, i) => new SlskdFileData(n, null, 16, 30_000_000 + i, 210 + i, ".flac", 44100, 0, false))];
+
+        IGrouping<string, SlskdFileData> release = Assert.Single(SlskdTextProcessor.GroupByRelease(files));
+        SlskdFolderVerdict v = Parser.JudgeFolder(release,
+            new SlskdSearchData("Moonward", "Glass Harbour", false, false, 4, null, TrackCount: 4, Tracks: ["Lantern Song", "Tidewater", "Saltmarsh", "Low Bells"]),
+            new SlskdSettings { MatchReleaseTracks = true }, 4);
+
+        Assert.Equal(@"Music\Moonward\Glass Harbour", release.Key);
+        Assert.True(v.Matched, string.Join("; ", v.Reasons));
+        Assert.Equal(4, v.FilesToDownload.Count);
     }
 
     [Fact]

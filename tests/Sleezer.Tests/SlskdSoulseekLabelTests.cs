@@ -14,7 +14,7 @@ public class SlskdSoulseekLabelTests
     {
         List<SlskdFileData> files = [new($@"{folder}\01 Lantern Song.flac", null, 16, 30_000_000, 212, ".flac", 44100, 0, false)];
         AlbumData album = Parser.CreateAlbumData(
-            files.GroupBy(f => SlskdTextProcessor.GetMergedDirectoryKey(f.Filename)).Single(),
+            SlskdTextProcessor.GroupByRelease(files).Single(),
             new SlskdSearchData("Moonward", "Glass Harbour", false, false, 1, null, TrackCount: 1, Tracks: ["Lantern Song"], AlbumType: "Album"),
             new SlskdFolderData(folder, "Moonward", "Glass Harbour", "", "peer", true, 1_000_000, 0, [], 0, 0, 0, [], 0),
             new SlskdSettings { LabelSoulseekResults = label },

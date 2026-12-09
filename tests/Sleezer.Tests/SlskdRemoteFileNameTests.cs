@@ -81,9 +81,8 @@ public class SlskdRemoteFileNameTests
     {
         string folder = string.Join(separator, "Music", "Some Artist - Some Album");
         string[] titles = ["Alpha", "Bravo", "Charlie", "Delta", "Echo"];
-        IGrouping<string, SlskdFileData> directory = numbers
-            .Select((n, i) => new SlskdFileData($"{folder}{separator}{n} - {titles[i]}.flac", null, 16, 30_000_000, 300, ".flac", 44100, 0, false))
-            .GroupBy(f => SlskdTextProcessor.GetMergedDirectoryKey(f.Filename))
+        IGrouping<string, SlskdFileData> directory = SlskdTextProcessor.GroupByRelease(numbers
+            .Select((n, i) => new SlskdFileData($"{folder}{separator}{n} - {titles[i]}.flac", null, 16, 30_000_000, 300, ".flac", 44100, 0, false)))
             .Single();
 
         AlbumData album = Parser.CreateAlbumData(

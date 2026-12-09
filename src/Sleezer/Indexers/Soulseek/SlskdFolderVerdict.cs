@@ -47,7 +47,7 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
             return new SlskdFolderVerdict(judgement.Matched, judgement.ArtistMatch, judgement.AlbumMatch, evidence.Share, judgement.Files, judgement.CoherencePriorityDelta, judgement.Reasons);
         }
 
-        // The group key is already the merged directory (disc subfolders fold into their parent), so every file belongs to this release.
+        // The group key is already the release key (the disc folders of one album share it), so every file belongs to this release.
         private FolderJudgement JudgeChoice(CodecChoice codec, SlskdSearchData searchData, SlskdSettings? settings, int expectedTrackCount)
         {
             IGrouping<string, SlskdFileData> directory = codec.Directory;
