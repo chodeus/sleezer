@@ -1,10 +1,11 @@
-using System.Diagnostics;
 using NLog;
+using NLog.Targets;
 using NzbDrone.Core.Extras.Metadata;
 using NzbDrone.Core.MediaFiles;
 using NzbDrone.Core.Music;
 using NzbDrone.Core.Tags;
 using NzbDrone.Plugin.Sleezer.Metadata.FFmpeg;
+using Sleezer.Tests.Fakes;
 using Xunit;
 
 namespace Sleezer.Tests;
@@ -124,6 +125,26 @@ public sealed class FFmpegConverterLiveTests : IDisposable
         Assert.InRange(Format(file.Path, "bit_rate"), 20_000, 120_000);
     }
 
+    // ffprobe waits on a FIFO with no writer, as on a hung mount.
+    [Fact]
+    public async Task A_file_whose_probe_stalls_is_left_at_the_deadline()
+    {
+        CorruptionScannerContractTests.RequireFfmpeg();
+        string path = Path.Combine(_dir, "stall.opus");
+        Assert.Equal(0, Tool.Run("mkfifo", [path]).ExitCode);
+        TrackFile file = new() { Path = path };
+        (Logger logger, MemoryTarget logs) = TestLogs.Capturing("converter");
+        FFmpegConverter converter = Converter("opus", "mp3", logger);
+        converter.ProbeTimeout = TimeSpan.FromSeconds(2);
+        CancellationToken cancel = TestContext.Current.CancellationToken;
+
+        // Without the deadline this times out: the import would wait on ffprobe for good.
+        await Task.Run(() => converter.TrackMetadata(new Artist(), file), cancel).WaitAsync(TimeSpan.FromSeconds(60), cancel);
+
+        Assert.Equal(path, file.Path);
+        Assert.Contains(logs.Logs, line => line.StartsWith("Warn|Not converting ", StringComparison.Ordinal) && line.EndsWith(": probing it took over 2s", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void A_bit_depth_key_leaves_a_16_bit_flac_as_it_is()
     {
@@ -139,8 +160,8 @@ public sealed class FFmpegConverterLiveTests : IDisposable
     }
 
     // Only a custom rule: the Convert toggles stay off, so the rule alone decides.
-    private static FFmpegConverter Converter(string key, string value) => new(
-        LogManager.GetLogger(nameof(FFmpegConverterLiveTests)),
+    private static FFmpegConverter Converter(string key, string value, Logger? logger = null) => new(
+        logger ?? LogManager.GetLogger(nameof(FFmpegConverterLiveTests)),
         new Lazy<ITagService>(() => throw new InvalidOperationException("the artist has no tags")),
         new Lazy<IMediaFileService>(() => throw new InvalidOperationException("an import's file is not saved yet")))
     {
@@ -170,19 +191,7 @@ public sealed class FFmpegConverterLiveTests : IDisposable
 
     private static int Probe(string path, string entry)
     {
-        ProcessStartInfo psi = new()
-        {
-            FileName = "ffprobe",
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-        };
-        foreach (string arg in (string[])["-v", "error", "-select_streams", "a:0", "-show_entries", entry, "-of", "default=nw=1:nk=1", path])
-            psi.ArgumentList.Add(arg);
-
-        using Process proc = Process.Start(psi)!;
-        string output = proc.StandardOutput.ReadToEnd().Trim();
-        proc.WaitForExit(15_000);
+        string output = Tool.Run("ffprobe", ["-v", "error", "-select_streams", "a:0", "-show_entries", entry, "-of", "default=nw=1:nk=1", path]).Output.Trim();
         return int.TryParse(output, out int value) ? value : throw new InvalidOperationException($"ffprobe read no {entry} from {path}: '{output}'");
     }
 }

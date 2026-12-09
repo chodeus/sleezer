@@ -284,7 +284,7 @@ For lossy targets you may specify a bitrate in kbps, rounded to the nearest stan
 
 Without a bitrate, a lossy target uses the default. A lossy source below the default is converted at its own bitrate, and one whose bitrate can't be read, or is below the target's minimum, is left as it is.
 
-Encoding is VBR by default; append `:cbr` to force constant bitrate. Lossless targets take an optional **bit depth** instead of a bitrate: `16` or `24` for FLAC and ALAC, `16`, `24` or `32` for WAV and AIFF. Without one, the file keeps its bit depth, except that FLAC and ALAC write a deeper source as 24-bit and an 8-bit one as 16-bit. A WAV or AIFF target leaves a file as it is when it can't keep its bit depth: 8-bit, 64-bit float, or unreadable. A lossless target keeps the sample rate.
+Encoding is VBR by default; append `:cbr` to force constant bitrate. Lossless targets take an optional **bit depth** instead of a bitrate: `16` or `24` for FLAC and ALAC, `16`, `24` or `32` for WAV and AIFF. Without one, the file keeps its bit depth where the target can write it: FLAC and ALAC write only 16 or 24-bit, so a file of another depth comes out as one of those. A WAV or AIFF target leaves a file as it is when it can't keep its bit depth: 8-bit, 64-bit float, or unreadable. A lossless target keeps the sample rate. A file that takes ffprobe over 60 seconds to read is left as it is.
 
 #### Custom Conversion Rules
 

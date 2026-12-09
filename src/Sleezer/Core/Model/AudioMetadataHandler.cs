@@ -696,13 +696,14 @@ namespace NzbDrone.Plugin.Sleezer.Core.Model
         /// Gets the actual audio codec from a file using FFmpeg and returns the corresponding AudioFormat.
         /// </summary>
         /// <param name="filePath">Path to the audio file</param>
+        /// <param name="cancellationToken">Stops the probe; the format then reads as Unknown</param>
         /// <returns>AudioFormat enum value or AudioFormat.Unknown if codec is not supported or detection fails</returns>
-        public static async Task<AudioFormat> GetSupportedCodecAsync(string filePath)
+        public static async Task<AudioFormat> GetSupportedCodecAsync(string filePath, CancellationToken cancellationToken = default)
         {
             try
             {
                 using FfmpegInput input = FfmpegPaths.Input(filePath);
-                IMediaInfo mediaInfo = await XabeFFmpeg.GetMediaInfo(input.Path);
+                IMediaInfo mediaInfo = await XabeFFmpeg.GetMediaInfo(input.Path, cancellationToken);
                 IAudioStream? audioStream = mediaInfo.AudioStreams.FirstOrDefault();
 
                 if (audioStream == null)

@@ -41,6 +41,9 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
 
         public override string Name => "FFmpeg & Post-Processing";
 
+        /// <summary>How long probing one file may take before it is left as it is.</summary>
+        internal TimeSpan ProbeTimeout { get; set; } = TimeSpan.FromSeconds(60);
+
         public override MetadataFile FindMetadataFile(Artist artist, string path) => default!;
 
         public override MetadataFileResult ArtistMetadata(Artist artist) => default!;
@@ -159,12 +162,12 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
         }
 
         /// <summary>The audio stream's bitrate in kbps, as measured; null when it can't be read.</summary>
-        private async Task<int?> GetTrackBitrateAsync(string filePath)
+        private async Task<int?> GetTrackBitrateAsync(string filePath, CancellationToken cancellationToken)
         {
             try
             {
                 using FfmpegInput input = FfmpegPaths.Input(filePath);
-                IMediaInfo mediaInfo = await XabeFFmpeg.GetMediaInfo(input.Path);
+                IMediaInfo mediaInfo = await XabeFFmpeg.GetMediaInfo(input.Path, cancellationToken);
                 IAudioStream? audioStream = mediaInfo.AudioStreams.FirstOrDefault();
 
                 if (audioStream == null)
@@ -174,7 +177,7 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
                     return (int)(audioStream.Bitrate / 1000);
 
                 // ffprobe gives an Opus stream no bitrate, and the container's counts the cover art.
-                return await PacketBitrateAsync(input.Path, audioStream.Duration);
+                return await PacketBitrateAsync(input.Path, audioStream.Duration, cancellationToken);
             }
             catch (Exception ex)
             {
@@ -184,23 +187,23 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
         }
 
         /// <summary>The first audio stream's bitrate in kbps from the size of its packets; null when it has none.</summary>
-        private static async Task<int?> PacketBitrateAsync(string path, TimeSpan duration)
+        private static async Task<int?> PacketBitrateAsync(string path, TimeSpan duration, CancellationToken cancellationToken)
         {
             if (duration <= TimeSpan.Zero)
                 return null;
 
-            string probeOutput = await Probe.New().Start($"-v error -select_streams a:0 -show_entries packet=size -of csv=p=0 \"{path}\"");
+            string probeOutput = await Probe.New().Start($"-v error -select_streams a:0 -show_entries packet=size -of csv=p=0 \"{path}\"", cancellationToken);
             long bytes = probeOutput.Split('\n', StringSplitOptions.RemoveEmptyEntries).Sum(line => long.TryParse(line.Trim(), out long size) ? size : 0);
             return bytes > 0 ? (int)(bytes * 8 / duration.TotalSeconds / 1000) : null;
         }
 
-        private async Task<int?> GetTrackBitDepthAsync(string filePath)
+        private async Task<int?> GetTrackBitDepthAsync(string filePath, CancellationToken cancellationToken)
         {
             try
             {
                 using FfmpegInput input = FfmpegPaths.Input(filePath);
                 string probeArgs = $"-v error -select_streams a:0 -show_entries stream=bits_per_raw_sample,sample_fmt -of default=noprint_wrappers=1 \"{input.Path}\"";
-                string probeOutput = await Probe.New().Start(probeArgs);
+                string probeOutput = await Probe.New().Start(probeArgs, cancellationToken);
 
                 if (string.IsNullOrWhiteSpace(probeOutput))
                     return null;
@@ -327,14 +330,22 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
             if (artistRule == null && !AnyRuleSet())
                 return null;
 
-            AudioFormat trackFormat = await GetTrackAudioFormatAsync(trackFile.Path);
+            // A stalled ffprobe would hold the conversion gate, and every import behind it.
+            // A probe cut off can return part of its output, so its file is left as it is.
+            using CancellationTokenSource probing = new(ProbeTimeout);
+            AudioFormat trackFormat = await GetTrackAudioFormatAsync(trackFile.Path, probing.Token);
             if (trackFormat == AudioFormat.Unknown)
                 return null;
 
             // Before any rule is matched: a Key's filter reads a lossy file's bitrate and a lossless file's bit depth.
             bool lossy = AudioFormatHelper.IsLossyFormat(trackFormat);
-            int? currentBitrate = lossy ? await GetTrackBitrateAsync(trackFile.Path) : null;
-            int? currentBitDepth = lossy ? null : await GetTrackBitDepthAsync(trackFile.Path);
+            int? currentBitrate = lossy ? await GetTrackBitrateAsync(trackFile.Path, probing.Token) : null;
+            int? currentBitDepth = lossy ? null : await GetTrackBitDepthAsync(trackFile.Path, probing.Token);
+            if (probing.IsCancellationRequested)
+            {
+                _logger.Warn("Not converting {Path}: probing it took over {Seconds}s", trackFile.Path, ProbeTimeout.TotalSeconds);
+                return null;
+            }
             _logger.Trace("Probed {Path}: bitrate {Bitrate}kbps, bit depth {BitDepth}", trackFile.Path, currentBitrate, currentBitDepth);
 
             SourceAudio source = new(trackFormat, currentBitrate, currentBitDepth);
@@ -371,14 +382,14 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
             return true;
         }
 
-        private async Task<AudioFormat> GetTrackAudioFormatAsync(string trackPath)
+        private async Task<AudioFormat> GetTrackAudioFormatAsync(string trackPath, CancellationToken cancellationToken)
         {
             string extension = Path.GetExtension(trackPath);
 
             // For .m4a files, use codec detection since they can contain AAC or ALAC
             if (string.Equals(extension, ".m4a", StringComparison.OrdinalIgnoreCase))
             {
-                AudioFormat detectedFormat = await AudioMetadataHandler.GetSupportedCodecAsync(trackPath);
+                AudioFormat detectedFormat = await AudioMetadataHandler.GetSupportedCodecAsync(trackPath, cancellationToken);
                 if (detectedFormat != AudioFormat.Unknown)
                 {
                     _logger.Trace("Detected codec-based format {Format} for .m4a {Path}", detectedFormat, trackPath);
