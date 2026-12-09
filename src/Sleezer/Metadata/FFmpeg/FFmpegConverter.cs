@@ -33,7 +33,11 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
         // file. Keyed by the absolute path the converter is targeting.
         private static readonly ConcurrentDictionary<string, byte> _inFlight = new();
 
-        private sealed record SourceAudio(AudioFormat Format, int? Bitrate, int? BitDepth);
+        // Rules and the guard compare a lossy bitrate rounded to a standard step; the cap uses it as measured.
+        private sealed record SourceAudio(AudioFormat Format, int? Bitrate, int? BitDepth)
+        {
+            public int? StepBitrate => Bitrate is int kbps ? AudioFormatHelper.RoundToStandardBitrate(kbps) : null;
+        }
 
         public override string Name => "FFmpeg & Post-Processing";
 
@@ -154,6 +158,7 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
                     sw.ElapsedMilliseconds, sourcePath, result.TargetFormat);
         }
 
+        /// <summary>The audio stream's bitrate in kbps, as measured; null when it can't be read.</summary>
         private async Task<int?> GetTrackBitrateAsync(string filePath)
         {
             try
@@ -165,13 +170,28 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
                 if (audioStream == null)
                     return null;
 
-                return AudioFormatHelper.RoundToStandardBitrate((int)(audioStream.Bitrate / 1000));
+                if (audioStream.Bitrate > 0)
+                    return (int)(audioStream.Bitrate / 1000);
+
+                // ffprobe gives an Opus stream no bitrate, and the container's counts the cover art.
+                return await PacketBitrateAsync(input.Path, audioStream.Duration);
             }
             catch (Exception ex)
             {
                 _logger.Error(ex, "Failed to get bitrate: {0}", filePath);
                 return null;
             }
+        }
+
+        /// <summary>The first audio stream's bitrate in kbps from the size of its packets; null when it has none.</summary>
+        private static async Task<int?> PacketBitrateAsync(string path, TimeSpan duration)
+        {
+            if (duration <= TimeSpan.Zero)
+                return null;
+
+            string probeOutput = await Probe.New().Start($"-v error -select_streams a:0 -show_entries packet=size -of csv=p=0 \"{path}\"");
+            long bytes = probeOutput.Split('\n', StringSplitOptions.RemoveEmptyEntries).Sum(line => long.TryParse(line.Trim(), out long size) ? size : 0);
+            return bytes > 0 ? (int)(bytes * 8 / duration.TotalSeconds / 1000) : null;
         }
 
         private async Task<int?> GetTrackBitDepthAsync(string filePath)
@@ -251,7 +271,7 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
             if (rule.TargetFormat == AudioFormat.Unknown)
                 return ConversionResult.Blocked();
 
-            if (ConversionGuard.BlockReason(source.Format, source.Bitrate, source.BitDepth, rule.TargetFormat, rule.TargetBitrate, rule.TargetBitDepth) is not string reason)
+            if (ConversionGuard.BlockReason(source.Format, source.StepBitrate, source.BitDepth, rule.TargetFormat, rule.TargetBitrate, rule.TargetBitDepth) is not string reason)
                 return ConversionResult.FromRule(rule);
 
             _logger.Warn("Not converting {Source} to {Target}: {Reason}", source.Format, rule.TargetFormat, reason);
@@ -311,9 +331,10 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
             if (trackFormat == AudioFormat.Unknown)
                 return null;
 
-            int? currentBitrate = await GetTrackBitrateAsync(trackFile.Path);
-            // Before any rule is matched: a lossless Key's filter reads the bit depth.
-            int? currentBitDepth = AudioFormatHelper.IsLossyFormat(trackFormat) ? null : await GetTrackBitDepthAsync(trackFile.Path);
+            // Before any rule is matched: a Key's filter reads a lossy file's bitrate and a lossless file's bit depth.
+            bool lossy = AudioFormatHelper.IsLossyFormat(trackFormat);
+            int? currentBitrate = lossy ? await GetTrackBitrateAsync(trackFile.Path) : null;
+            int? currentBitDepth = lossy ? null : await GetTrackBitDepthAsync(trackFile.Path);
             _logger.Trace("Probed {Path}: bitrate {Bitrate}kbps, bit depth {BitDepth}", trackFile.Path, currentBitrate, currentBitDepth);
 
             SourceAudio source = new(trackFormat, currentBitrate, currentBitDepth);
@@ -343,7 +364,7 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
 
         private bool IsRuleMatching(ConversionRule rule, SourceAudio source)
         {
-            if (!rule.Matches(source.Format, source.Bitrate, source.BitDepth))
+            if (!rule.Matches(source.Format, source.StepBitrate, source.BitDepth))
                 return false;
 
             _logger.Debug("Matched conversion rule {Rule}", rule);

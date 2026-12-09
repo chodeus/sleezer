@@ -44,8 +44,8 @@ Sleezer builds on Tubifarry and TrevTV's Deezer and Tidal plugins, and adds:
 
 * Queue Cleaner removes through the download client, keeps Blocklist Only items queued, and renames every file.
 * FFmpeg from Sleezer's own builds, SHA-256 checked and updated daily.
-* FFmpeg conversion to WAV or AIFF keeps the bit depth and sample rate, and a lossy target with no bitrate never goes above a lossy source's.
-* FFmpeg rules for `ogg` and `mp4` files match them, and an OGG target takes a bitrate and `:cbr`.
+* FFmpeg conversion to WAV or AIFF keeps the bit depth and sample rate, and a lossy target with no bitrate takes a lower lossy source's bitrate instead of its default.
+* FFmpeg rules for `ogg` and `mp4` files match them, Opus files' bitrates are read, and an OGG target takes a bitrate and `:cbr`.
 * Search Sniper counts custom format score in Cutoff Not Met.
 * Logins and API keys masked in logs.
 * Builds for current Lidarr and for Lidarr 4.0 (`net10.0`).
@@ -282,7 +282,7 @@ For lossy targets you may specify a bitrate in kbps, rounded to the nearest stan
 | WMA    | 192 | 48 | 320 |
 | AMR    | 12  | 5  | 12  |
 
-Without a bitrate, a lossy target uses the default. A lossy source below the default keeps its own bitrate, and one whose bitrate can't be read, or is below the target's minimum, is left as it is.
+Without a bitrate, a lossy target uses the default. A lossy source below the default is converted at its own bitrate, and one whose bitrate can't be read, or is below the target's minimum, is left as it is.
 
 Encoding is VBR by default; append `:cbr` to force constant bitrate. Lossless targets take an optional **bit depth** instead of a bitrate: `16` or `24` for FLAC and ALAC, `16`, `24` or `32` for WAV and AIFF. Without one, the file keeps its bit depth, except that FLAC and ALAC write a deeper source as 24-bit and an 8-bit one as 16-bit. A WAV or AIFF target leaves a file as it is when it can't keep its bit depth: 8-bit, 64-bit float, or unreadable. A lossless target keeps the sample rate.
 
@@ -315,6 +315,8 @@ A two-column list. The **Key** is the file you want to match; the **Value** is w
 | **Lossy → lossless** — a lossy file already threw data away, so re-wrapping it as FLAC/WAV/ALAC just wastes space | `mp3` → `flac` | `mp3` → `aac:256` (lossy → lossy) |
 | **Bitrate upscaling** — *lossy → lossy only*; the target bitrate can't be higher than the source's | `aac<128` → `mp3:256` | `aac>=256` → `mp3:192` (same or lower) |
 | **Bit-depth upscaling** — *lossless → lossless only*; the target bit-depth can't be higher than the source's | `flac:16` → `flac:24` | `flac:24` → `flac:16` (same or lower) |
+
+The bitrate check and Key filters round a lossy file's bitrate to the nearest of 32, 64, 96, 128, 160, 192, 256, 320, 384, 448 and 510k first, so a 245k VBR MP3 counts as 256k.
 
 The bitrate check **only** compares a lossy source against a lossy target. A lossless source (FLAC, WAV, ALAC) has no bitrate to exceed, so converting it to a lossy format is allowed at **any** bitrate the target supports — e.g. **FLAC → Opus** accepts the full 32–510k range.
 

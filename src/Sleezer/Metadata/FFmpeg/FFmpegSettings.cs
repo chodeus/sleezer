@@ -24,11 +24,11 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
             // Validate custom conversion rules
             RuleFor(x => x.CustomConversion)
                 .Must(customConversions => customConversions?.All(IsValidConversionRule) != false)
-                .WithMessage((_, rules) => $"The rule '{FirstInvalidRule(rules)}' can't be saved: each rule needs a Key such as flac or flac:24 and a Value such as mp3:320 or flac:16.");
+                .WithMessage((_, rules) => $"The rule '{FirstRule(rules, rule => !IsValidConversionRule(rule))}' can't be saved: each rule needs a Key such as flac or flac:24 and a Value such as mp3:320 or flac:16.");
 
             RuleFor(x => x.CustomConversion)
                 .Must(customConversions => customConversions?.All(IsValidLossyConversion) != false)
-                .WithMessage("Lossy formats cannot be converted to non-lossy formats.");
+                .WithMessage((_, rules) => $"The rule '{FirstRule(rules, rule => !IsValidLossyConversion(rule))}' can't be saved: a lossy file can't be converted to a lossless format.");
 
             RuleFor(x => x)
                 .Must(settings => IsValidStaticConversion(settings))
@@ -43,8 +43,8 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
             return RuleParser.TryParseRule(rule.Key, rule.Value, out _);
         }
 
-        private string FirstInvalidRule(IEnumerable<KeyValuePair<string, string>> rules) =>
-            rules.Where(rule => !IsValidConversionRule(rule)).Select(rule => $"{rule.Key} -> {rule.Value}").FirstOrDefault() ?? string.Empty;
+        private static string FirstRule(IEnumerable<KeyValuePair<string, string>> rules, Func<KeyValuePair<string, string>, bool> refused) =>
+            rules.Where(refused).Select(rule => $"{rule.Key} -> {rule.Value}").FirstOrDefault() ?? string.Empty;
 
         // A rule that doesn't parse is reported by the check above, not here.
         private bool IsValidLossyConversion(KeyValuePair<string, string> rule)

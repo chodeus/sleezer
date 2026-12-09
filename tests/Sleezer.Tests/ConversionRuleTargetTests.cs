@@ -51,10 +51,20 @@ public class ConversionRuleTargetTests
     [InlineData("flac", "alac:32")]
     [InlineData("flac", "mp3:500")]
     [InlineData("flac", "flac:16:cbr")]
+    [InlineData("mp3", "flac")]
+    [InlineData("lossy", "flac")]
     public void A_refused_rule_is_named_in_the_only_message_shown(string key, string value)
     {
         ValidationFailure error = Assert.Single(Errors(key, value));
         Assert.StartsWith($"The rule '{key} -> {value}' can't be saved", error.ErrorMessage);
+    }
+
+    [Fact]
+    public void A_refused_rule_after_a_good_one_is_the_one_named()
+    {
+        FFmpegSettings settings = new() { CustomConversion = [new("flac", "mp3:320"), new("aac", "flac")] };
+        ValidationFailure error = Assert.Single(new FFmpegSettingsValidator().Validate(settings, o => o.IncludeProperties(x => x.CustomConversion)).Errors);
+        Assert.StartsWith("The rule 'aac -> flac' can't be saved", error.ErrorMessage);
     }
 
     // Only the rules: the FFmpeg Path check installs ffmpeg when it is missing.

@@ -61,6 +61,7 @@ Store search covers Deezer, Qobuz, Tidal and Bandcamp.
 | A rule for `ogg` or `mp4` files never matched one | Matches Vorbis and AAC files |
 | A rule converting to OGG couldn't take a bitrate or start from a lossy file, and `:cbr` on Vorbis was ignored | All three work |
 | A lossy rule with no bitrate encoded at the format's default, so a 128k MP3 became a 256k Opus | A lower source bitrate is kept |
+| An Opus file's bitrate couldn't be read, so a rule with a bitrate or a bitrate filter never converted one | Read from its audio |
 
 ## Blocklist and failures
 

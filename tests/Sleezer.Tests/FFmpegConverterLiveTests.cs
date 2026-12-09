@@ -71,7 +71,7 @@ public sealed class FFmpegConverterLiveTests : IDisposable
     public void A_lossy_target_takes_its_own_bitrate_or_a_lower_lossy_source_one(string value, int low, int high)
     {
         CorruptionScannerContractTests.RequireFfmpeg();
-        TrackFile file = new() { Path = Mp3("128.mp3", "128k") };
+        TrackFile file = new() { Path = Noise("128.mp3", "libmp3lame", "128k") };
 
         Converter("mp3", value).TrackMetadata(new Artist(), file);
 
@@ -94,11 +94,12 @@ public sealed class FFmpegConverterLiveTests : IDisposable
         Assert.InRange(Format(file.Path, "bit_rate"), 200_000, 250_000);
     }
 
+    // 56k rounds to the 64k step, which OGG's lowest bitrate would let through.
     [Fact]
     public void A_lossy_target_leaves_a_file_below_its_lowest_bitrate()
     {
         CorruptionScannerContractTests.RequireFfmpeg();
-        string path = Mp3("32.mp3", "32k");
+        string path = Noise("56.mp3", "libmp3lame", "56k");
         byte[] before = File.ReadAllBytes(path);
         TrackFile file = new() { Path = path };
 
@@ -106,6 +107,21 @@ public sealed class FFmpegConverterLiveTests : IDisposable
 
         Assert.Equal(path, file.Path);
         Assert.Equal(before, File.ReadAllBytes(path));
+    }
+
+    // ffprobe gives an Opus stream no bitrate. This one carries about 88k; MP3's default would land near 160k.
+    [Theory]
+    [InlineData("opus", "mp3")]
+    [InlineData("opus>=64", "mp3:64")]
+    public void An_opus_file_converts_by_the_bitrate_its_packets_carry(string key, string value)
+    {
+        CorruptionScannerContractTests.RequireFfmpeg();
+        TrackFile file = new() { Path = Noise("128.opus", "libopus", "128k") };
+
+        Converter(key, value).TrackMetadata(new Artist(), file);
+
+        Assert.Equal(".mp3", Path.GetExtension(file.Path));
+        Assert.InRange(Format(file.Path, "bit_rate"), 20_000, 120_000);
     }
 
     [Fact]
@@ -140,10 +156,11 @@ public sealed class FFmpegConverterLiveTests : IDisposable
         return path;
     }
 
-    private string Mp3(string name, string bitrate)
+    // 48 kHz, the rate Opus encodes at.
+    private string Noise(string name, string codec, string bitrate)
     {
         string path = Path.Combine(_dir, name);
-        CorruptionScannerContractTests.Ffmpeg("-f", "lavfi", "-i", "anoisesrc=d=5:a=0.3:c=pink", "-ar", "44100", "-ac", "2", "-c:a", "libmp3lame", "-b:a", bitrate, path);
+        CorruptionScannerContractTests.Ffmpeg("-f", "lavfi", "-i", "anoisesrc=d=5:a=0.3:c=pink", "-ar", "48000", "-ac", "2", "-c:a", codec, "-b:a", bitrate, path);
         return path;
     }
 
