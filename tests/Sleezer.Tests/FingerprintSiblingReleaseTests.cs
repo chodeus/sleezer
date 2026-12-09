@@ -264,55 +264,11 @@ public class FingerprintSiblingReleaseTests : IDisposable
     private PreImportTagger Tagger(Album album, string?[] heard, int[]? lengthsMs = null, string? failWritesOf = null, int failIdentifyCall = 0,
         AllowFingerprinting fingerprinting = AllowFingerprinting.AllFiles, bool answeredEmpty = false, int unansweredLookups = 0)
     {
-        int[] lengths = lengthsMs ?? [.. TracksOfB.Select(t => t.DurationMs)];
         List<AlbumRelease> releases = album.AlbumReleases.Value;
-        IReleaseService releaseService = Fake.Of<IReleaseService>((m, a) => m.Name switch
-        {
-            nameof(IReleaseService.GetReleasesByAlbum) => releases.Where(r => r.AlbumId == (int)a![0]!).ToList(),
-            nameof(IReleaseService.GetReleasesByRecordingIds) => releases.Where(r => r.Tracks.Value.Any(t => ((List<string>)a![0]!).Contains(t.ForeignRecordingId))).ToList(),
-            _ => throw new NotSupportedException(m.Name)
-        });
-        ITrackService trackService = Fake.Of<ITrackService>((m, a) => m.Name == nameof(ITrackService.GetTracksByReleases)
-            ? releases.Where(r => ((List<int>)a![0]!).Contains(r.Id)).SelectMany(r => r.Tracks.Value).ToList()
-            : throw new NotSupportedException(m.Name));
-        IFingerprintingService acoustId = Fake.Of<IFingerprintingService>((m, a) =>
-        {
-            if (m.Name == nameof(IFingerprintingService.Lookup) && a![0] is List<LocalTrack> { Count: > 0 } files && ++_lookups > unansweredLookups)
-            {
-                foreach (LocalTrack file in files.Where(f => heard[Index(f.Path)] != null || answeredEmpty))
-                    file.AcoustIdResults = heard[Index(file.Path)] is { } recording ? [recording] : [];
-            }
-
-            return m.Name == nameof(IFingerprintingService.IsSetup) ? true : null;
-        });
-        IAudioTagService tags = Fake.Of<IAudioTagService>((m, a) =>
-        {
-            if (m.Name == nameof(IAudioTagService.ReadTags))
-            {
-                string path = (string)a![0]!;
-                using TagLib.File file = TagLib.File.Create(path);
-                return new ParsedTrackInfo
-                {
-                    Title = file.Tag.Title, CleanTitle = file.Tag.Title.CleanTrackTitle(), AlbumTitle = file.Tag.Album, ArtistTitle = file.Tag.FirstPerformer,
-                    TrackNumbers = [(int)file.Tag.Track], DiscNumber = 1, DiscCount = 1, Duration = TimeSpan.FromMilliseconds(lengths[Index(path)])
-                };
-            }
-
-            if (m.Name == nameof(IAudioTagService.WriteTags))
-            {
-                TrackFile written = (TrackFile)a![0]!;
-                Track track = written.Tracks.Value[0];
-                if (track.AlbumRelease.Value.ForeignReleaseId == failWritesOf)
-                    throw new IOException("tag write refused");
-
-                using TagLib.File file = TagLib.File.Create(written.Path);
-                file.Tag.MusicBrainzReleaseId = track.AlbumRelease.Value.ForeignReleaseId;
-                file.Tag.MusicBrainzTrackId = track.ForeignRecordingId;
-                file.Save();
-            }
-
-            return null;
-        });
+        IReleaseService releaseService = ReleaseService(releases);
+        ITrackService trackService = TrackService(releases);
+        IFingerprintingService acoustId = AcoustId(heard, answeredEmpty, unansweredLookups);
+        IAudioTagService tags = AudioTags(lengthsMs ?? [.. TracksOfB.Select(t => t.DurationMs)], failWritesOf);
         IConfigService config = Fake.Of<IConfigService>((m, _) => m.Name == "get_" + nameof(IConfigService.AllowFingerprinting)
             ? fingerprinting
             : throw new NotSupportedException(m.Name));
@@ -320,22 +276,75 @@ public class FingerprintSiblingReleaseTests : IDisposable
         IdentificationService lidarr = new(trackService, Unused<ITrackGroupingService>(), acoustId, tags, Fake.Of<IAugmentingService>((_, a) => a![0]), candidates, config, Log);
         (_lidarr, _tags) = (lidarr, tags);
 
-        IIdentificationService identify = Fake.Of<IIdentificationService>((_, a) =>
-        {
-            if (++_identifyCalls == failIdentifyCall)
-                throw new InvalidOperationException("identification failed");
-
-            return lidarr.Identify((List<LocalTrack>)a![0]!, (IdentificationOverrides)a[1]!, (ImportDecisionMakerConfig)a[2]!);
-        });
-        IDiskProvider disk = Fake.Of<IDiskProvider>((m, a) => m.Name switch
-        {
-            nameof(IDiskProvider.FolderExists) => Directory.Exists((string)a![0]!),
-            nameof(IDiskProvider.GetFiles) => Directory.GetFiles((string)a![0]!, "*", SearchOption.AllDirectories),
-            _ => throw new NotSupportedException(m.Name)
-        });
-
-        return new PreImportTagger(identify, tags, acoustId, trackService, releaseService, disk, Fake.Of<IMusicBrainzLookups>((_, _) => null), Log);
+        return new PreImportTagger(Counted(lidarr, failIdentifyCall), tags, acoustId, trackService, releaseService, Disk(), Fake.Of<IMusicBrainzLookups>((_, _) => null), Log);
     }
+
+    private static IReleaseService ReleaseService(List<AlbumRelease> releases) => Fake.Of<IReleaseService>((m, a) => m.Name switch
+    {
+        nameof(IReleaseService.GetReleasesByAlbum) => releases.Where(r => r.AlbumId == (int)a![0]!).ToList(),
+        nameof(IReleaseService.GetReleasesByRecordingIds) => releases.Where(r => r.Tracks.Value.Any(t => ((List<string>)a![0]!).Contains(t.ForeignRecordingId))).ToList(),
+        _ => throw new NotSupportedException(m.Name)
+    });
+
+    private static ITrackService TrackService(List<AlbumRelease> releases) => Fake.Of<ITrackService>((m, a) => m.Name == nameof(ITrackService.GetTracksByReleases)
+        ? releases.Where(r => ((List<int>)a![0]!).Contains(r.Id)).SelectMany(r => r.Tracks.Value).ToList()
+        : throw new NotSupportedException(m.Name));
+
+    private IFingerprintingService AcoustId(string?[] heard, bool answeredEmpty, int unansweredLookups) => Fake.Of<IFingerprintingService>((m, a) =>
+    {
+        if (m.Name == nameof(IFingerprintingService.Lookup) && a![0] is List<LocalTrack> { Count: > 0 } files && ++_lookups > unansweredLookups)
+        {
+            foreach (LocalTrack file in files.Where(f => heard[Index(f.Path)] != null || answeredEmpty))
+                file.AcoustIdResults = heard[Index(file.Path)] is { } recording ? [recording] : [];
+        }
+
+        return m.Name == nameof(IFingerprintingService.IsSetup) ? true : null;
+    });
+
+    private static IAudioTagService AudioTags(int[] lengths, string? failWritesOf) => Fake.Of<IAudioTagService>((m, a) => m.Name switch
+    {
+        nameof(IAudioTagService.ReadTags) => ReadTags((string)a![0]!, lengths),
+        nameof(IAudioTagService.WriteTags) => WriteTags((TrackFile)a![0]!, failWritesOf),
+        _ => null
+    });
+
+    private static ParsedTrackInfo ReadTags(string path, int[] lengths)
+    {
+        using TagLib.File file = TagLib.File.Create(path);
+        return new ParsedTrackInfo
+        {
+            Title = file.Tag.Title, CleanTitle = file.Tag.Title.CleanTrackTitle(), AlbumTitle = file.Tag.Album, ArtistTitle = file.Tag.FirstPerformer,
+            TrackNumbers = [(int)file.Tag.Track], DiscNumber = 1, DiscCount = 1, Duration = TimeSpan.FromMilliseconds(lengths[Index(path)])
+        };
+    }
+
+    private static object? WriteTags(TrackFile written, string? failWritesOf)
+    {
+        Track track = written.Tracks.Value[0];
+        if (track.AlbumRelease.Value.ForeignReleaseId == failWritesOf)
+            throw new IOException("tag write refused");
+
+        using TagLib.File file = TagLib.File.Create(written.Path);
+        file.Tag.MusicBrainzReleaseId = track.AlbumRelease.Value.ForeignReleaseId;
+        file.Tag.MusicBrainzTrackId = track.ForeignRecordingId;
+        file.Save();
+        return null;
+    }
+
+    private IIdentificationService Counted(IdentificationService lidarr, int failIdentifyCall) => Fake.Of<IIdentificationService>((_, a) =>
+    {
+        if (++_identifyCalls == failIdentifyCall)
+            throw new InvalidOperationException("identification failed");
+
+        return lidarr.Identify((List<LocalTrack>)a![0]!, (IdentificationOverrides)a[1]!, (ImportDecisionMakerConfig)a[2]!);
+    });
+
+    private static IDiskProvider Disk() => Fake.Of<IDiskProvider>((m, a) => m.Name switch
+    {
+        nameof(IDiskProvider.FolderExists) => Directory.Exists((string)a![0]!),
+        nameof(IDiskProvider.GetFiles) => Directory.GetFiles((string)a![0]!, "*", SearchOption.AllDirectories),
+        _ => throw new NotSupportedException(m.Name)
+    });
 
     private static T Unused<T>()
         where T : class => Fake.Of<T>((m, _) => throw new NotSupportedException(m.Name));
