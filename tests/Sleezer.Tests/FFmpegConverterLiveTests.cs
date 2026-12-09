@@ -65,6 +65,33 @@ public sealed class FFmpegConverterLiveTests : IDisposable
     }
 
     [Fact]
+    public void A_lossy_target_without_a_bitrate_keeps_a_lower_source_bitrate()
+    {
+        CorruptionScannerContractTests.RequireFfmpeg();
+        TrackFile file = new() { Path = Mp3("128.mp3", "128k") };
+
+        Converter("mp3", "ogg:cbr").TrackMetadata(new Artist(), file);
+
+        // OGG's default is 224k; held at the source's 128k, CBR lands just above it.
+        Assert.Equal(".ogg", Path.GetExtension(file.Path));
+        Assert.InRange(Format(file.Path, "bit_rate"), 120_000, 145_000);
+    }
+
+    [Fact]
+    public void A_lossy_target_leaves_a_file_below_its_lowest_bitrate()
+    {
+        CorruptionScannerContractTests.RequireFfmpeg();
+        string path = Mp3("32.mp3", "32k");
+        byte[] before = File.ReadAllBytes(path);
+        TrackFile file = new() { Path = path };
+
+        Converter("mp3", "ogg").TrackMetadata(new Artist(), file);
+
+        Assert.Equal(path, file.Path);
+        Assert.Equal(before, File.ReadAllBytes(path));
+    }
+
+    [Fact]
     public void A_bit_depth_key_leaves_a_16_bit_flac_as_it_is()
     {
         CorruptionScannerContractTests.RequireFfmpeg();
@@ -93,6 +120,13 @@ public sealed class FFmpegConverterLiveTests : IDisposable
         string path = Path.Combine(_dir, name);
         string[] format = sampleFormat == null ? [] : ["-sample_fmt", sampleFormat];
         CorruptionScannerContractTests.Ffmpeg(["-f", "lavfi", "-i", "sine=frequency=440:duration=0.5", "-ar", "48000", "-c:a", codec, .. format, path]);
+        return path;
+    }
+
+    private string Mp3(string name, string bitrate)
+    {
+        string path = Path.Combine(_dir, name);
+        CorruptionScannerContractTests.Ffmpeg("-f", "lavfi", "-i", "anoisesrc=d=5:a=0.3:c=pink", "-ar", "44100", "-ac", "2", "-c:a", "libmp3lame", "-b:a", bitrate, path);
         return path;
     }
 

@@ -24,15 +24,11 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
             // Validate custom conversion rules
             RuleFor(x => x.CustomConversion)
                 .Must(customConversions => customConversions?.All(IsValidConversionRule) != false)
-                .WithMessage("Each custom conversion rule needs a Key such as flac or flac:24 and a Value such as mp3:320 or flac:16.");
+                .WithMessage((_, rules) => $"The rule '{FirstInvalidRule(rules)}' can't be saved: each rule needs a Key such as flac or flac:24 and a Value such as mp3:320 or flac:16.");
 
             RuleFor(x => x.CustomConversion)
                 .Must(customConversions => customConversions?.All(IsValidLossyConversion) != false)
                 .WithMessage("Lossy formats cannot be converted to non-lossy formats.");
-
-            RuleFor(x => x.CustomConversion)
-                .Must(customConversions => customConversions?.All(IsValidCBRUsage) != false)
-                .WithMessage("CBR flag is only applicable to lossy formats. Lossless formats are inherently variable bitrate.");
 
             RuleFor(x => x)
                 .Must(settings => IsValidStaticConversion(settings))
@@ -47,29 +43,20 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
             return RuleParser.TryParseRule(rule.Key, rule.Value, out _);
         }
 
+        private string FirstInvalidRule(IEnumerable<KeyValuePair<string, string>> rules) =>
+            rules.Where(rule => !IsValidConversionRule(rule)).Select(rule => $"{rule.Key} -> {rule.Value}").FirstOrDefault() ?? string.Empty;
+
+        // A rule that doesn't parse is reported by the check above, not here.
         private bool IsValidLossyConversion(KeyValuePair<string, string> rule)
         {
             if (!RuleParser.TryParseRule(rule.Key, rule.Value, out ConversionRule parsedRule))
-                return false;
+                return true;
 
             if (parsedRule.IsGlobalRule)
                 return true;
 
-            if (AudioFormatHelper.IsLossyFormat(parsedRule.SourceFormat) &&
+            if ((parsedRule.IsLossyRule || AudioFormatHelper.IsLossyFormat(parsedRule.SourceFormat)) &&
                 !AudioFormatHelper.IsLossyTarget(parsedRule.TargetFormat))
-                return false;
-
-            return true;
-        }
-
-
-        private bool IsValidCBRUsage(KeyValuePair<string, string> rule)
-        {
-            if (!RuleParser.TryParseRule(rule.Key, rule.Value, out ConversionRule parsedRule))
-                return false;
-
-            // If CBR is specified, target must be a lossy format
-            if (parsedRule.UseCBR && !AudioFormatHelper.IsLossyTarget(parsedRule.TargetFormat))
                 return false;
 
             return true;

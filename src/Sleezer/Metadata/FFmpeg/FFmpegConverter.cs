@@ -113,7 +113,7 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
         private async Task ConvertTrack(TrackFile trackFile, SourceAudio source)
         {
             ConversionResult result = GetTargetConversionForTrack(source, trackFile);
-            if (result.IsBlocked || !KeepsSourceBitDepth(result, source, trackFile.Path))
+            if (result.IsBlocked || !KeepsSourceBitDepth(result, source, trackFile.Path) || !KeepsSourceBitrate(result, source, trackFile.Path))
                 return;
 
             LogConversionPlan(source.Format, source.Bitrate, result.TargetFormat, result.TargetBitrate, trackFile.Path);
@@ -223,6 +223,24 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
                 return true;
 
             _logger.Warn("Not converting {Path} to {Target}: its bit depth ({BitDepth}) can't be kept", path, result.TargetFormat, source.BitDepth);
+            return false;
+        }
+
+        /// <summary>Caps a lossy target without a bitrate at the source's; false when that would still raise it.</summary>
+        private bool KeepsSourceBitrate(ConversionResult result, SourceAudio source, string path)
+        {
+            if (result.TargetBitrate.HasValue || !AudioFormatHelper.IsLossyFormat(source.Format) || !AudioFormatHelper.IsLossyTarget(result.TargetFormat))
+                return true;
+
+            // The format's floor can lift a capped bitrate back above the source's.
+            int? capped = source.Bitrate is int bitrate ? Math.Min(bitrate, AudioFormatHelper.GetDefaultBitrate(result.TargetFormat)) : null;
+            if (capped is int kbps && AudioFormatHelper.ClampBitrate(result.TargetFormat, kbps) <= kbps)
+            {
+                result.TargetBitrate = kbps;
+                return true;
+            }
+
+            _logger.Warn("Not converting {Path} to {Target}: its bitrate ({Bitrate}kbps) is unknown or below the lowest {Target} writes", path, result.TargetFormat, source.Bitrate, result.TargetFormat);
             return false;
         }
 

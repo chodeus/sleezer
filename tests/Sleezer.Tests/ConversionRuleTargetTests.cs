@@ -1,4 +1,5 @@
 using FluentValidation;
+using FluentValidation.Results;
 using NzbDrone.Plugin.Sleezer.Core.Utilities;
 using NzbDrone.Plugin.Sleezer.Metadata.FFmpeg;
 using Xunit;
@@ -39,11 +40,24 @@ public class ConversionRuleTargetTests
     [InlineData("mp3", "ogg:192", true)]
     [InlineData("aac", "vorbis:128:cbr", true)]
     [InlineData("mp3", "flac", false)]
+    [InlineData("lossy", "flac", false)]
     public void A_lossy_file_can_become_ogg_but_not_lossless(string key, string value, bool saves)
     {
-        FFmpegSettings settings = new() { CustomConversion = [new(key, value)] };
-
-        // Only the rules: the FFmpeg Path check installs ffmpeg when it is missing.
-        Assert.Equal(saves, new FFmpegSettingsValidator().Validate(settings, o => o.IncludeProperties(x => x.CustomConversion)).IsValid);
+        Assert.Equal(saves, Errors(key, value).Count == 0);
     }
+
+    [Theory]
+    [InlineData("flac", "flac:32")]
+    [InlineData("flac", "alac:32")]
+    [InlineData("flac", "mp3:500")]
+    [InlineData("flac", "flac:16:cbr")]
+    public void A_refused_rule_is_named_in_the_only_message_shown(string key, string value)
+    {
+        ValidationFailure error = Assert.Single(Errors(key, value));
+        Assert.StartsWith($"The rule '{key} -> {value}' can't be saved", error.ErrorMessage);
+    }
+
+    // Only the rules: the FFmpeg Path check installs ffmpeg when it is missing.
+    private static IList<ValidationFailure> Errors(string key, string value) =>
+        new FFmpegSettingsValidator().Validate(new FFmpegSettings { CustomConversion = [new(key, value)] }, o => o.IncludeProperties(x => x.CustomConversion)).Errors;
 }

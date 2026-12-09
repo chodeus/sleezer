@@ -44,7 +44,8 @@ Sleezer builds on Tubifarry and TrevTV's Deezer and Tidal plugins, and adds:
 
 * Queue Cleaner removes through the download client, keeps Blocklist Only items queued, and renames every file.
 * FFmpeg from Sleezer's own builds, SHA-256 checked and updated daily.
-* FFmpeg conversion to WAV or AIFF keeps the bit depth and sample rate, an OGG target takes a bitrate and `:cbr`, and `ogg` and `mp4` rules match Vorbis and AAC files.
+* FFmpeg conversion to WAV or AIFF keeps the bit depth and sample rate, and a lossy target with no bitrate never goes above a lossy source's.
+* FFmpeg rules for `ogg` and `mp4` files match them, and an OGG target takes a bitrate and `:cbr`.
 * Search Sniper counts custom format score in Cutoff Not Met.
 * Logins and API keys masked in logs.
 * Builds for current Lidarr and for Lidarr 4.0 (`net10.0`).
@@ -281,7 +282,9 @@ For lossy targets you may specify a bitrate in kbps, rounded to the nearest stan
 | WMA    | 192 | 48 | 320 |
 | AMR    | 12  | 5  | 12  |
 
-Encoding is VBR by default; append `:cbr` to force constant bitrate. Lossless targets take an optional **bit depth** instead of a bitrate: `16` or `24` for FLAC and ALAC, `16`, `24` or `32` for WAV and AIFF. Without one, the file keeps its bit depth, except that FLAC and ALAC write a deeper source as 24-bit. A WAV or AIFF target leaves a file as it is when it can't keep its bit depth: 8-bit, 64-bit float, or unreadable. A lossless target keeps the sample rate.
+Without a bitrate, a lossy target uses the default. A lossy source below the default keeps its own bitrate, and one whose bitrate can't be read, or is below the target's minimum, is left as it is.
+
+Encoding is VBR by default; append `:cbr` to force constant bitrate. Lossless targets take an optional **bit depth** instead of a bitrate: `16` or `24` for FLAC and ALAC, `16`, `24` or `32` for WAV and AIFF. Without one, the file keeps its bit depth, except that FLAC and ALAC write a deeper source as 24-bit and an 8-bit one as 16-bit. A WAV or AIFF target leaves a file as it is when it can't keep its bit depth: 8-bit, 64-bit float, or unreadable. A lossless target keeps the sample rate.
 
 #### Custom Conversion Rules
 
