@@ -300,7 +300,7 @@ A two-column list. The **Key** is the file you want to match; the **Value** is w
 | `lossy` | `opus:192:cbr` | any lossy file at 192k or higher → 192k CBR Opus |
 
 **What you can put in the Key:**
-* A format — `flac`, `mp3`, `aac`, `wav`, … — or a group: `all`, `lossy`, `lossless`. `ogg` matches Vorbis files, and `mp4` and `m4a` match AAC. An `.ogg`, `.m4a` or `.mp4` file counts as the codec inside it, so FLAC in Ogg is `flac`.
+* A format — `flac`, `mp3`, `aac`, `wav`, … — or a group: `all`, `lossy`, `lossless`. `ogg` matches Vorbis files, and `mp4` and `m4a` match AAC. An `.ogg`, `.m4a` or `.mp4` file counts as the codec inside it, so FLAC in Ogg is `flac`, and one whose codec can't be identified is left as it is.
 * Optionally, a filter on a single format: the bitrate of a lossy one (`mp3>=256`, `aac<128`, `opus=192`) or the bit depth of a lossless one (`flac:24`, `flac>16`, `wav<=16`). Operators: `:` (the same as `=`), `=  !=  <  <=  >  >=`. Groups (`all`/`lossy`/`lossless`) can't take a filter.
 
 **What you can put in the Value:**

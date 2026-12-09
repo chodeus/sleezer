@@ -141,13 +141,34 @@ public sealed class FFmpegConverterLiveTests : IDisposable
         Assert.Equal(extension, Path.GetExtension(file.Path));
     }
 
-    // ffprobe waits on a FIFO with no writer, as on a hung mount.
+    // Speex in Ogg has a bitrate (44k) and converts, but is no codec the converter knows: it must not fall back to Vorbis.
     [Fact]
-    public async Task A_file_whose_probe_stalls_is_left_at_the_deadline()
+    public void A_container_whose_codec_cant_be_identified_is_left_as_it_is()
+    {
+        CorruptionScannerContractTests.RequireFfmpeg();
+        bool speex = Tool.Run("ffmpeg", ["-hide_banner", "-encoders"]).Output.Contains(" libspeex ", StringComparison.Ordinal);
+        Assert.True(speex || Environment.GetEnvironmentVariable("CI") is not "true", "ci.yml's ffmpeg encodes Speex");
+        Assert.SkipUnless(speex, "this ffmpeg has no Speex encoder");
+        string path = Path.Combine(_dir, "speex.ogg");
+        CorruptionScannerContractTests.Ffmpeg("-f", "lavfi", "-i", "anoisesrc=d=5:a=0.3:c=pink", "-ar", "32000", "-ac", "1", "-c:a", "libspeex", "-cbr_quality", "10", path);
+        byte[] before = File.ReadAllBytes(path);
+        TrackFile file = new() { Path = path };
+
+        Converter("ogg", "opus").TrackMetadata(new Artist(), file);
+
+        Assert.Equal(path, file.Path);
+        Assert.Equal(before, File.ReadAllBytes(path));
+    }
+
+    // ffprobe waits on a FIFO with no writer, as on a hung mount. An .ogg stalls on its codec, an .opus on its bitrate.
+    [Theory]
+    [InlineData("stall.ogg")]
+    [InlineData("stall.opus")]
+    public async Task A_file_whose_probe_stalls_is_left_at_the_deadline(string name)
     {
         CorruptionScannerContractTests.RequireFfmpeg();
         Assert.SkipWhen(OperatingSystem.IsWindows(), "mkfifo is a Unix tool");
-        string path = Path.Combine(_dir, "stall.opus");
+        string path = Path.Combine(_dir, name);
         Assert.Equal(0, Tool.Run("mkfifo", [path]).ExitCode);
         TrackFile file = new() { Path = path };
         (Logger logger, MemoryTarget logs) = TestLogs.Capturing("converter");

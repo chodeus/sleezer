@@ -338,22 +338,27 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
             using CancellationTokenSource probing = new(ProbeTimeout);
             AudioFormat trackFormat = await GetTrackAudioFormatAsync(trackFile.Path, probing.Token);
             if (trackFormat == AudioFormat.Unknown)
-                return null;
+                return NotProbed(probing, trackFile.Path);
 
             // Before any rule is matched: a Key's filter reads a lossy file's bitrate and a lossless file's bit depth.
             bool lossy = AudioFormatHelper.IsLossyFormat(trackFormat);
             int? currentBitrate = lossy ? await GetTrackBitrateAsync(trackFile.Path, probing.Token) : null;
             int? currentBitDepth = lossy ? null : await GetTrackBitDepthAsync(trackFile.Path, probing.Token);
             if (probing.IsCancellationRequested)
-            {
-                _logger.Warn("Not converting {Path}: probing it took over {Seconds}s", trackFile.Path, ProbeTimeout.TotalSeconds);
-                return null;
-            }
+                return NotProbed(probing, trackFile.Path);
             _logger.Trace("Probed {Path}: bitrate {Bitrate}kbps, bit depth {BitDepth}", trackFile.Path, currentBitrate, currentBitDepth);
 
             SourceAudio source = new(trackFormat, currentBitrate, currentBitDepth);
             if (artistRule != null || MatchesAnyCustomRule(source) || IsFormatEnabledForConversion(trackFormat))
                 return source;
+            return null;
+        }
+
+        /// <summary>Null, with a Warn when probing ran past its deadline.</summary>
+        private SourceAudio? NotProbed(CancellationTokenSource probing, string path)
+        {
+            if (probing.IsCancellationRequested)
+                _logger.Warn("Not converting {Path}: probing it took over {Seconds}s", path, ProbeTimeout.TotalSeconds);
             return null;
         }
 
@@ -393,12 +398,11 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
             {
                 AudioFormat detectedFormat = await AudioMetadataHandler.GetSupportedCodecAsync(trackPath, cancellationToken);
                 if (detectedFormat != AudioFormat.Unknown)
-                {
                     _logger.Trace("Detected codec-based format {Format} for {Path}", detectedFormat, trackPath);
-                    return detectedFormat;
-                }
-
-                _logger.Warn("Failed to detect the codec of {Path}, falling back to its extension", trackPath);
+                else if (!cancellationToken.IsCancellationRequested)
+                    _logger.Warn("Not converting {Path}: the codec inside it could not be identified", trackPath);
+                // No fallback to the extension: an .ogg taken for Vorbis could hold FLAC.
+                return detectedFormat;
             }
 
             // For all other extensions, use extension-based detection
