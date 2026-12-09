@@ -224,11 +224,19 @@ public class SlskdTextProcessorTests
 
     [Theory]
     [InlineData(@"@@x\Artist\Album (CD1 of 3)", @"@@x\Artist\Album (CD2 of 3)")] // disc 3 of 3 missing
+    [InlineData(@"@@x\Artist\Album\CD1 of 3", @"@@x\Artist\Album\CD2 of 3")]
+    [InlineData(@"@@x\Artist\Album\CD1 of 3 - Saturday", @"@@x\Artist\Album\CD2 of 3 - Sunday")]
     [InlineData(@"@@x\Glass Harbour\CD1 - Instrumentals", @"@@x\Glass Harbour\CD2 - Instrumentals")] // the qualifier stays in each key
     [InlineData(@"@@x\Glass Harbour\CD1 - Live in Paris", @"@@x\Glass Harbour\CD2 - Live in Paris")]
     public void Discs_short_of_their_declared_total_or_named_as_a_variant_keep_their_own_keys(string first, string second)
     {
         Assert.Equal([first, second], Keys(first, second));
+    }
+
+    [Fact]
+    public void Named_discs_that_meet_their_declared_total_share_their_album_folder()
+    {
+        Assert.Equal([@"@@x\Artist\Album", @"@@x\Artist\Album"], Keys(@"@@x\Artist\Album\CD1 of 2 - Saturday", @"@@x\Artist\Album\CD2 of 2 - Sunday"));
     }
 
     [Fact]

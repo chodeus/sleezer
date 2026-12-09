@@ -359,7 +359,8 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
         [GeneratedRegex(@"^(?:cd|disc|disk|dvd)\s*[-_. ]?\s*(?<disc>\d{1,2})$", RegexOptions.IgnoreCase | RegexOptions.ExplicitCapture | RegexOptions.Compiled)]
         private static partial Regex DiscFolderRegex();
 
-        private const string DiscMarker = @"(?:cd|disc|disk)\s*[-_.#]?\s*(?<disc>\d{1,2})(?:\s*of\s*(?<total>\d{1,2}))?";
+        // Atomic, so "CD1 of 3" never backtracks to "CD1" named "of 3" and loses its total.
+        private const string DiscMarker = @"(?>(?:cd|disc|disk)\s*[-_.#]?\s*(?<disc>\d{1,2})(?:\s*of\s*(?<total>\d{1,2}))?)";
 
         [GeneratedRegex(@"^(?:[(\[{]\s*" + DiscMarker + @"\s*[)\]}]|" + DiscMarker + @"(?=[\s\-_.:\u2013\u2014]))[\s\-_.:\u2013\u2014]*(?<name>\S.*)",
             RegexOptions.IgnoreCase | RegexOptions.ExplicitCapture | RegexOptions.Compiled)]
