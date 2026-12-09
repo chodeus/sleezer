@@ -109,7 +109,7 @@ public sealed class FFmpegConverterLiveTests : IDisposable
         Assert.Equal(before, File.ReadAllBytes(path));
     }
 
-    // ffprobe gives an Opus stream no bitrate. This one carries about 88k; MP3's default would land near 160k.
+    // ffprobe gives an Opus stream no bitrate. This one carries about 88k; MP3's default would land near 150k.
     [Theory]
     [InlineData("opus", "mp3")]
     [InlineData("opus>=64", "mp3:64")]
