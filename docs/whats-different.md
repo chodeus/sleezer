@@ -47,7 +47,7 @@ Store search covers Deezer, Qobuz, Tidal and Bandcamp.
 | Store downloads matched to a CD release | Matched to the Digital Media release of the same length |
 | Singles taken from full-album shares failed import | Matched by track title |
 | Store titles with `(feat. X)` failed Lidarr's 80% match | Featured credits ignored when matching |
-| Soulseek files trusted by name alone | Audio fingerprint (AcoustID) checked against the wanted recording: always for singles taken from full-album shares, optionally for every file |
+| Soulseek files trusted by name alone | Audio fingerprint (AcoustID) checked against the wanted recording: always for singles taken from full-album shares, optionally for every file. With every file checked and the album's Automatically Switch Release on, a download that is another release of it is tagged as that release instead of held |
 | "Found multiple artists" stuck forever | Resolved from grab history |
 | An album imported short when slskd refused a file or listed no transfer for it | Never imported short |
 | Deezer and Tidal wrote to `<artist>/<album>`, so an album and its title single shared a folder | Each download gets its own folder |

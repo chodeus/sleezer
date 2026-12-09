@@ -37,7 +37,7 @@ Sleezer builds on Tubifarry and TrevTV's Deezer and Tidal plugins, and adds:
 **Imports**
 
 * Corruption scan with frame checksums, opt-in per client.
-* Pre-import tagging to the release Lidarr asked for, opt-in per client, with AcoustID fingerprint checks for Soulseek files.
+* Pre-import tagging to the release Lidarr asked for, opt-in per client, with AcoustID fingerprint checks for Soulseek files. With Verify Imports With Fingerprint and the album's Automatically Switch Release on, a download that is another release of the album is tagged as that release instead of held.
 * Deezer, Tidal and Qobuz downloads each in their own folder, tagged with ISRC, copyright and composers.
 
 **Tools**
@@ -350,6 +350,8 @@ Before Lidarr sees the finished folder, Sleezer reads each file's embedded tags,
 Same picker pattern — add the clients you want tagged.
 
 For **Single/EP** targets there's a title-driven fallback: Soulseek search results contain only the files that matched the query, so a single grabbed out of someone's full-album share arrives wearing that album's tags and can never pass album-level identification. When that happens, Sleezer matches the files to the release by *track title* instead (best score first) and tags the matches. Remix/variant qualifiers still refuse to cross-match — a `(… remix)` file never gets tagged as the original — and a file whose artist tag names someone else entirely is left untouched for Lidarr to judge.
+
+**Verify Imports With Fingerprint** (Slskd download client, advanced) checks every file's AcoustID fingerprint against the recording Lidarr wants, and holds the download for manual import when a file is a different recording. If the album has **Automatically Switch Release** on (Lidarr's Edit Album) and the fingerprints show the download is another release of it (another label's or country's edition), it is tagged as that release instead of held. It needs fpcalc, AcoustID and **Slskd (Soulseek)** in **Run Pre-Import Tagging On**.
 
 #### Featured artists
 
