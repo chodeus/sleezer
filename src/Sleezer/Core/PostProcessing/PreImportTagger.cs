@@ -292,6 +292,9 @@ public class PreImportTagger : IPreImportTagger
 
         List<LocalAlbumRelease> releases = _identificationService.Identify(localTracks, overrides, config);
 
+        // All still null: Lidarr's pick read the tags alone (it fingerprints only when they find a poor match or none, and its setting allows).
+        bool pickedFromTags = localTracks.All(t => t.AcoustIdResults == null);
+
         IEnumerable<string?> credited = guests.Prepend(artist.Name);
         IReadOnlyDictionary<string, IReadOnlyList<KnownTrack>> knownRecordings = new Dictionary<string, IReadOnlyList<KnownTrack>>();
 
@@ -309,6 +312,9 @@ public class PreImportTagger : IPreImportTagger
         // assigning one here would skip the remaining ranked digital candidates.
         if (preferDigitalMedia && albumRelease == null)
             (releases, albumRelease) = PreferDigitalRelease(album, artist, localTracks, releases, config, confidenceThreshold, sourceId);
+
+        // Before the monitored fallback: a pin, the caller or a digital source chose the release, so it can't be picked again.
+        bool lidarrPicked = albumRelease == null;
 
         // Fallback: if the unconstrained Identify call found no release within
         // confidence (e.g. genuinely ambiguous metadata) and the caller didn't
@@ -349,6 +355,12 @@ public class PreImportTagger : IPreImportTagger
         List<TaggedFile> taggedFiles = [];
         (int tagged, int errored) = await WritePlanAsync(plan, album, stripFeaturedArtists, artist.Name, sourceId, taggedFiles, wrongRecordings, ct);
 
+        // After the first plan, so a fingerprint refusal it recorded still holds if this pick's write rolls back.
+        // Only on sleezer's own fingerprints: a storefront's download keeps its digital steering.
+        bool heardSincePick = verifyAllWithFingerprint && pickedFromTags && localTracks.Any(t => t.AcoustIdResults is { Count: > 0 });
+        if (plan.Refusal != null && lidarrPicked && heardSincePick && ReplanWithFingerprints(album, artist, localTracks, config, confidenceThreshold, preferDigitalMedia, VerdictOf, sourceId) is { } heard)
+            (tagged, errored) = await WritePlanAsync(heard, album, stripFeaturedArtists, artist.Name, sourceId, taggedFiles, wrongRecordings, ct);
+
         // Album-level identification cannot pass for a single/EP pulled out of
         // an album share — the file's album tag names the share's album. When
         // everything above failed, fall back to per-track title matching
@@ -366,7 +378,7 @@ public class PreImportTagger : IPreImportTagger
         int skipped = Math.Max(0, localTracks.Count - tagged - errored);
         _logger.Info("Pre-import tag: {SourceId} tagged={Tagged} (title_fallback={TitleTagged}) skipped_weak_match={Skipped} tag_write_failed={TagWriteFailed}",
             sourceId, tagged, titleTagged, skipped, errored);
-        (string File, string Reason)? wrong = tagged == 0 && errored == 0 && wrongRecordings.Count > 0 ? wrongRecordings[0] : null;
+        (string File, string Reason)? wrong = tagged == 0 && wrongRecordings.Count > 0 ? wrongRecordings[0] : null;
         return new TaggingResult(tagged, skipped, errored, taggedFiles, wrong?.Reason, wrong?.File);
     }
 
@@ -420,6 +432,38 @@ public class PreImportTagger : IPreImportTagger
         _logger.Warn("Pre-import tag: {SourceId} came from a digital source but none of the {Count} Digital Media release(s) for {Album} mapped within {Threshold:F3} — keeping {Kept}",
             sourceId, digital.Count, album.Title, confidenceThreshold, winner?.AlbumRelease?.Title ?? "<unknown>");
         return (releases, null);
+    }
+
+    /// <summary>Lidarr's pick now that the files carry their fingerprints, when its plan may be written; null keeps the refusal.</summary>
+    // The first pick read the tags alone: Lidarr weighs AcoustID's recordings only once the files carry them.
+    private WholeDownloadTags.Plan? ReplanWithFingerprints(Album album, Artist artist, List<LocalTrack> localTracks, ImportDecisionMakerConfig config,
+        double confidenceThreshold, bool preferDigitalMedia, Func<LocalTrack, Track, FingerprintVerdict> verdictOf, string sourceId)
+    {
+        List<LocalAlbumRelease> releases;
+        try
+        {
+            releases = _identificationService.Identify(localTracks, new IdentificationOverrides { Artist = artist, Album = album }, config);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.Warn(ex, "Pre-import tag: {SourceId} could not be identified again with its fingerprints; keeping the refusal", sourceId);
+            return null;
+        }
+
+        foreach (LocalAlbumRelease release in releases)
+            release.NewDownload = true;
+
+        WholeDownloadTags.Plan plan = WholeDownloadTags.FromReleases(releases, localTracks.Count, confidenceThreshold, preferDigitalMedia, verdictOf);
+        if (plan.Refusal != null)
+        {
+            _logger.Debug("Pre-import tag: {SourceId} identified again with its fingerprints, still refused: {Refusal}", sourceId, plan.Refusal);
+            return null;
+        }
+
+        AlbumRelease? heard = plan.Targets[0].Release;
+        _logger.Info("Pre-import tag: {SourceId} identified again with its fingerprints as release {ReleaseId} ({Labels})",
+            sourceId, heard?.ForeignReleaseId, string.Join(", ", heard?.Label ?? []));
+        return plan;
     }
 
     private static double Confidence(LocalAlbumRelease release) => release.Distance?.NormalizedDistance() ?? 1.0;
