@@ -33,6 +33,9 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
         // file. Keyed by the absolute path the converter is targeting.
         private static readonly ConcurrentDictionary<string, byte> _inFlight = new();
 
+        // Read by codec, not extension: .m4a and .mp4 hold AAC or ALAC, .ogg Vorbis, Opus or FLAC.
+        private static readonly HashSet<string> MultiCodecExtensions = new(StringComparer.OrdinalIgnoreCase) { ".m4a", ".mp4", ".ogg" };
+
         // Rules and the guard compare a lossy bitrate rounded to a standard step; the cap uses it as measured.
         private sealed record SourceAudio(AudioFormat Format, int? Bitrate, int? BitDepth)
         {
@@ -386,17 +389,16 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
         {
             string extension = Path.GetExtension(trackPath);
 
-            // For .m4a files, use codec detection since they can contain AAC or ALAC
-            if (string.Equals(extension, ".m4a", StringComparison.OrdinalIgnoreCase))
+            if (MultiCodecExtensions.Contains(extension))
             {
                 AudioFormat detectedFormat = await AudioMetadataHandler.GetSupportedCodecAsync(trackPath, cancellationToken);
                 if (detectedFormat != AudioFormat.Unknown)
                 {
-                    _logger.Trace("Detected codec-based format {Format} for .m4a {Path}", detectedFormat, trackPath);
+                    _logger.Trace("Detected codec-based format {Format} for {Path}", detectedFormat, trackPath);
                     return detectedFormat;
                 }
 
-                _logger.Warn("Failed to detect codec for .m4a, falling back to extension-based detection: {Path}", trackPath);
+                _logger.Warn("Failed to detect the codec of {Path}, falling back to its extension", trackPath);
             }
 
             // For all other extensions, use extension-based detection

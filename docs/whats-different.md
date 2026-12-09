@@ -59,6 +59,7 @@ Store search covers Deezer, Qobuz, Tidal and Bandcamp.
 | FFmpeg conversion probed each imported file, even with no rule set | With no rule set, no file is probed |
 | A conversion to WAV wrote 16-bit 44.1 kHz, and to AIFF 16-bit, whatever the source | Keeps the bit depth unless the rule names one, and the sample rate |
 | A rule for `ogg` or `mp4` files never matched one | Matches Vorbis and AAC files |
+| An `.ogg` or `.mp4` file counted as Vorbis or AAC by its extension, so FLAC or ALAC inside could be converted as a lossy file | Counted as the codec inside |
 | A rule converting to OGG couldn't take a bitrate or start from a lossy file, and `:cbr` on Vorbis was ignored | All three work |
 | A lossy rule with no bitrate encoded at the format's default, so a 128k MP3 became a 256k Opus | A lower source bitrate is kept |
 | An Opus file's bitrate couldn't be read, so a rule with a bitrate or a bitrate filter never converted one | Read from its audio |

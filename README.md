@@ -46,6 +46,7 @@ Sleezer builds on Tubifarry and TrevTV's Deezer and Tidal plugins, and adds:
 * FFmpeg from Sleezer's own builds, SHA-256 checked and updated daily.
 * FFmpeg conversion to WAV or AIFF keeps the bit depth and sample rate, and a lossy target with no bitrate takes a lower lossy source's bitrate instead of its default.
 * FFmpeg rules for `ogg` and `mp4` files match them, Opus files' bitrates are read, and an OGG target takes a bitrate and `:cbr`.
+* FFmpeg reads the codec inside `.ogg` and `.mp4` files, so FLAC or ALAC in them counts as lossless.
 * Search Sniper counts custom format score in Cutoff Not Met.
 * Logins and API keys masked in logs.
 * Builds for current Lidarr and for Lidarr 4.0 (`net10.0`).
@@ -299,7 +300,7 @@ A two-column list. The **Key** is the file you want to match; the **Value** is w
 | `lossy` | `opus:192:cbr` | any lossy file at 192k or higher → 192k CBR Opus |
 
 **What you can put in the Key:**
-* A format — `flac`, `mp3`, `aac`, `wav`, … — or a group: `all`, `lossy`, `lossless`. `ogg` matches Vorbis files, and `mp4` and `m4a` match AAC.
+* A format — `flac`, `mp3`, `aac`, `wav`, … — or a group: `all`, `lossy`, `lossless`. `ogg` matches Vorbis files, and `mp4` and `m4a` match AAC. An `.ogg`, `.m4a` or `.mp4` file counts as the codec inside it, so FLAC in Ogg is `flac`.
 * Optionally, a filter on a single format: the bitrate of a lossy one (`mp3>=256`, `aac<128`, `opus=192`) or the bit depth of a lossless one (`flac:24`, `flac>16`, `wav<=16`). Operators: `:` (the same as `=`), `=  !=  <  <=  >  >=`. Groups (`all`/`lossy`/`lossless`) can't take a filter.
 
 **What you can put in the Value:**

@@ -125,11 +125,28 @@ public sealed class FFmpegConverterLiveTests : IDisposable
         Assert.InRange(Format(file.Path, "bit_rate"), 20_000, 120_000);
     }
 
+    // The Key matches the codec inside the container, not its extension: FLAC in Ogg is flac, ALAC in MP4 is alac.
+    [Theory]
+    [InlineData("flac.ogg", "flac", "ogg", "mp3", ".ogg")]
+    [InlineData("flac.ogg", "flac", "flac", "mp3", ".mp3")]
+    [InlineData("alac.mp4", "alac", "mp4", "mp3", ".mp4")]
+    [InlineData("alac.mp4", "alac", "alac", "mp3", ".mp3")]
+    public void A_container_is_matched_by_the_codec_inside_it(string name, string codec, string key, string value, string extension)
+    {
+        CorruptionScannerContractTests.RequireFfmpeg();
+        TrackFile file = new() { Path = Tone(name, codec) };
+
+        Converter(key, value).TrackMetadata(new Artist(), file);
+
+        Assert.Equal(extension, Path.GetExtension(file.Path));
+    }
+
     // ffprobe waits on a FIFO with no writer, as on a hung mount.
     [Fact]
     public async Task A_file_whose_probe_stalls_is_left_at_the_deadline()
     {
         CorruptionScannerContractTests.RequireFfmpeg();
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "mkfifo is a Unix tool");
         string path = Path.Combine(_dir, "stall.opus");
         Assert.Equal(0, Tool.Run("mkfifo", [path]).ExitCode);
         TrackFile file = new() { Path = path };
