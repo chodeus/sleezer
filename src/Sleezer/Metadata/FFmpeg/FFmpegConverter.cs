@@ -207,7 +207,7 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
         }
 
 
-        /// <summary>Gives a target without a bit depth the source's; false when a WAV or AIFF target can't keep it.</summary>
+        /// <summary>Gives a target without a bit depth the source's when it can write it; false when a WAV or AIFF target can't.</summary>
         private bool KeepsSourceBitDepth(ConversionResult result, SourceAudio source, string path)
         {
             if (result.TargetBitDepth.HasValue)
