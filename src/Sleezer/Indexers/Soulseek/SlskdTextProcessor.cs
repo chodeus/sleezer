@@ -322,10 +322,10 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
             if (bare.Success)
                 return new DiscFolder(directory, parent, DiscNumber(bare.Groups["disc"]), null, Bare: true);
 
-            // A named disc's qualifier ("CD1 - Instrumentals") would vanish from its album's key, so the remix guard couldn't see it.
+            // A named disc's qualifier ("CD1 - Instrumentals") would vanish from its album's key: judge the whole leaf, as the remix guard did.
             Match leading = LeadingDiscMarkerRegex().Match(leaf);
             if (leading.Success)
-                return VariantQualifiers.HasVariantQualifier(leading.Groups["name"].Value)
+                return VariantQualifiers.HasVariantQualifier(leaf)
                     ? null
                     : new DiscFolder(directory, parent, DiscNumber(leading.Groups["disc"]), DiscTotal(leading), Bare: false);
 
@@ -362,7 +362,8 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
         // Atomic, so "CD1 of 3" never backtracks to "CD1" named "of 3" and loses its total.
         private const string DiscMarker = @"(?>(?:cd|disc|disk)\s*[-_.#]?\s*(?<disc>\d{1,2})(?:\s*of\s*(?<total>\d{1,2}))?)";
 
-        [GeneratedRegex(@"^(?:[(\[{]\s*" + DiscMarker + @"\s*[)\]}]|" + DiscMarker + @"(?=[\s\-_.:\u2013\u2014]))[\s\-_.:\u2013\u2014]*(?<name>\S.*)",
+        // A disc marker opening the leaf, named ("CD2 - Saturday") or not ("CD1 of 2", "(Disc 3)").
+        [GeneratedRegex(@"^(?:[(\[{]\s*" + DiscMarker + @"\s*[)\]}]|" + DiscMarker + @"(?=[\s\-_.:\u2013\u2014]|$))",
             RegexOptions.IgnoreCase | RegexOptions.ExplicitCapture | RegexOptions.Compiled)]
         private static partial Regex LeadingDiscMarkerRegex();
 

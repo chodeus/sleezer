@@ -169,7 +169,8 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
 
             string[] pathComponents = SplitPathIntoComponents(directoryKey);
             string candidateLeaf = pathComponents.Length > 0 ? pathComponents[^1] : directoryKey;
-            string? candidateParent = pathComponents.Length >= 2 ? pathComponents[^2] : null;
+            // The artist's own folder names no version, even for an artist called "Live".
+            string? candidateParent = pathComponents.Length >= 2 && NormalizeString(pathComponents[^2]) != NormalizeString(searchData.Artist ?? "") ? pathComponents[^2] : null;
             string searchAlbum = searchData.VariantAlbum ?? searchData.Album;
             if (!VariantQualifiers.RemixSignaturesConflict(searchAlbum, [candidateLeaf, candidateParent], searchData.TargetVariantTypes))
                 return;

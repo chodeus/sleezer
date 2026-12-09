@@ -272,6 +272,17 @@ public class SlskdFolderVerdictTests
     }
 
     [Fact]
+    public void the_artist_folder_names_no_version_but_another_parent_folder_does()
+    {
+        SlskdSearchData search = new("Moonward Live", "Glass Harbour", false, false, 1, null);
+        SlskdFolderVerdict own = Judge(@"Music\Moonward Live\Glass Harbour", ["01 Lantern Song.flac", "02 Tidewater.flac"], search);
+        SlskdFolderVerdict other = Judge(@"Music\Live\Glass Harbour", ["01 Lantern Song.flac", "02 Tidewater.flac"], search);
+
+        Assert.True(own.Matched, string.Join("; ", own.Reasons));
+        Assert.Contains("remix or version qualifier differs", other.Reasons);
+    }
+
+    [Fact]
     public void a_single_absent_from_the_folder_is_rejected_with_its_reason()
     {
         SlskdFolderVerdict v = Judge(@"Music\Moonward\Glass Harbour", ["01 Tidewater.flac", "02 Salt Road.flac"],
