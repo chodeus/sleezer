@@ -24,15 +24,11 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
             // Validate custom conversion rules
             RuleFor(x => x.CustomConversion)
                 .Must(customConversions => customConversions?.All(IsValidConversionRule) != false)
-                .WithMessage("Custom conversion rules must be in the format 'source -> target' (e.g., mp3 to flac).");
+                .WithMessage((_, rules) => $"The rule '{FirstRule(rules, rule => !IsValidConversionRule(rule))}' can't be saved: each rule needs a Key such as flac or flac:24 and a Value such as mp3:320 or flac:16.");
 
             RuleFor(x => x.CustomConversion)
                 .Must(customConversions => customConversions?.All(IsValidLossyConversion) != false)
-                .WithMessage("Lossy formats cannot be converted to non-lossy formats.");
-
-            RuleFor(x => x.CustomConversion)
-                .Must(customConversions => customConversions?.All(IsValidCBRUsage) != false)
-                .WithMessage("CBR flag is only applicable to lossy formats. Lossless formats are inherently variable bitrate.");
+                .WithMessage((_, rules) => $"The rule '{FirstRule(rules, rule => !IsValidLossyConversion(rule))}' can't be saved: a lossy file can't be converted to a lossless format.");
 
             RuleFor(x => x)
                 .Must(settings => IsValidStaticConversion(settings))
@@ -47,36 +43,27 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
             return RuleParser.TryParseRule(rule.Key, rule.Value, out _);
         }
 
+        private static string FirstRule(IEnumerable<KeyValuePair<string, string>> rules, Func<KeyValuePair<string, string>, bool> refused) =>
+            rules.Where(refused).Select(rule => $"{rule.Key} -> {rule.Value}").FirstOrDefault() ?? string.Empty;
+
+        // A rule that doesn't parse is reported by the check above, not here.
         private bool IsValidLossyConversion(KeyValuePair<string, string> rule)
         {
             if (!RuleParser.TryParseRule(rule.Key, rule.Value, out ConversionRule parsedRule))
-                return false;
+                return true;
 
             if (parsedRule.IsGlobalRule)
                 return true;
 
-            if (AudioFormatHelper.IsLossyFormat(parsedRule.SourceFormat) &&
-                !AudioFormatHelper.IsLossyFormat(parsedRule.TargetFormat))
-                return false;
-
-            return true;
-        }
-
-
-        private bool IsValidCBRUsage(KeyValuePair<string, string> rule)
-        {
-            if (!RuleParser.TryParseRule(rule.Key, rule.Value, out ConversionRule parsedRule))
-                return false;
-
-            // If CBR is specified, target must be a lossy format
-            if (parsedRule.UseCBR && !AudioFormatHelper.IsLossyFormat(parsedRule.TargetFormat))
+            if ((parsedRule.IsLossyRule || AudioFormatHelper.IsLossyFormat(parsedRule.SourceFormat)) &&
+                !AudioFormatHelper.IsLossyTarget(parsedRule.TargetFormat))
                 return false;
 
             return true;
         }
 
         private static bool IsValidStaticConversion(FFmpegSettings settings) =>
-            AudioFormatHelper.IsLossyFormat((AudioFormat)settings.TargetFormat) || (!settings.ConvertMP3 && !settings.ConvertAAC && !settings.ConvertOpus && !settings.ConvertOther);
+            AudioFormatHelper.IsLossyTarget((AudioFormat)settings.TargetFormat) || (!settings.ConvertMP3 && !settings.ConvertAAC && !settings.ConvertOpus && !settings.ConvertOther);
 
         private static async Task<bool> TestFFmpeg(string ffmpegPath)
         {
@@ -141,7 +128,7 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
         public int TargetFormat { get; set; } = (int)TargetAudioFormat.Opus;
 
         // Never null: an API save can send null, and the converter reads this on every import.
-        [FieldDefinition(9, Label = "Custom Conversion Rules", Type = FieldType.KeyValueList, Section = MetadataSectionType.Metadata, HelpText = "Rules such as 'flac -> mp3:320:cbr' or 'flac -> flac:16'. Upsampling is blocked, including when the source's bitrate or bit depth can't be read.")]
+        [FieldDefinition(9, Label = "Custom Conversion Rules", Type = FieldType.KeyValueList, Section = MetadataSectionType.Metadata, HelpText = "Rules such as 'flac -> mp3:320:cbr' or 'flac:24 -> flac:16'. Upsampling is blocked, including when the source's bitrate or bit depth can't be read.")]
         public IEnumerable<KeyValuePair<string, string>> CustomConversion
         {
             get => _customConversion;

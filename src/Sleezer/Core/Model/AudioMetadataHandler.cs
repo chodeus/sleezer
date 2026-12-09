@@ -51,7 +51,7 @@ namespace NzbDrone.Plugin.Sleezer.Core.Model
             { AudioFormat.Vorbis, new[] { "-codec:a libvorbis" } },
             { AudioFormat.FLAC,   new[] { "-codec:a flac", "-compression_level 8" } },
             { AudioFormat.ALAC,   new[] { "-codec:a alac" } },
-            { AudioFormat.WAV,    new[] { "-codec:a pcm_s16le", "-ar 44100" } },
+            { AudioFormat.WAV,    new[] { "-codec:a pcm_s16le" } },
             { AudioFormat.MP4,    new[] { "-codec:a aac", "-movflags +faststart", "-aac_coder twoloop" } },
             { AudioFormat.AIFF,   new[] { "-codec:a pcm_s16be" } },
             { AudioFormat.OGG,    new[] { "-codec:a libvorbis" } },
@@ -134,18 +134,27 @@ namespace NzbDrone.Plugin.Sleezer.Core.Model
             {
                 AudioFormat.WMA,
                 bitrate => ["-b:a", $"{bitrate}k"]
+            },
+            {
+                // libvorbis holds a bitrate only when its minimum and maximum are pinned to it.
+                AudioFormat.Vorbis,
+                bitrate => ["-b:a", $"{bitrate}k", "-minrate", $"{bitrate}k", "-maxrate", $"{bitrate}k"]
+            },
+            {
+                AudioFormat.OGG,
+                bitrate => ["-b:a", $"{bitrate}k", "-minrate", $"{bitrate}k", "-maxrate", $"{bitrate}k"]
             }
         };
 
         private static readonly Dictionary<AudioFormat, Func<int, string[]>> BitDepthParameters = new()
         {
             {
+                // ffmpeg writes 32-bit FLAC only in an experimental mode; s32 input comes out 24-bit.
                 AudioFormat.FLAC,
                 bitDepth => bitDepth switch
                 {
                     16 => ["-sample_fmt", "s16"],
                     24 => ["-sample_fmt", "s32", "-bits_per_raw_sample", "24"],
-                    32 => ["-sample_fmt", "s32"],
                     _ => []
                 }
             },
@@ -166,6 +175,16 @@ namespace NzbDrone.Plugin.Sleezer.Core.Model
                     16 => ["-codec:a", "pcm_s16be"],
                     24 => ["-codec:a", "pcm_s24be"],
                     32 => ["-codec:a", "pcm_s32be"],
+                    _ => []
+                }
+            },
+            {
+                // ffmpeg's ALAC encoder writes s32p as 24-bit and has no 32-bit mode.
+                AudioFormat.ALAC,
+                bitDepth => bitDepth switch
+                {
+                    16 => ["-sample_fmt", "s16p"],
+                    24 => ["-sample_fmt", "s32p"],
                     _ => []
                 }
             }
@@ -308,7 +327,7 @@ namespace NzbDrone.Plugin.Sleezer.Core.Model
                 foreach (string parameter in BaseConversionParameters[audioFormat])
                     conversion.AddParameter(parameter);
 
-                if (AudioFormatHelper.IsLossyFormat(audioFormat))
+                if (AudioFormatHelper.IsLossyTarget(audioFormat))
                 {
                     int bitrate = targetBitrate ?? AudioFormatHelper.GetDefaultBitrate(audioFormat);
                     bitrate = AudioFormatHelper.ClampBitrate(audioFormat, bitrate);
@@ -338,7 +357,7 @@ namespace NzbDrone.Plugin.Sleezer.Core.Model
                     _logger?.Trace($"Applied {mode} quality parameters for {audioFormat} at {bitrate}kbps: {string.Join(", ", qualityParams)}");
                 }
 
-                if (!AudioFormatHelper.IsLossyFormat(audioFormat) &&
+                if (!AudioFormatHelper.IsLossyTarget(audioFormat) &&
                     BitDepthParameters.ContainsKey(audioFormat) &&
                     targetBitDepth.HasValue)
                 {
@@ -647,6 +666,13 @@ namespace NzbDrone.Plugin.Sleezer.Core.Model
         /// <returns>True if the format can be used as a conversion target, false otherwise</returns>
         public static bool IsTargetFormatSupportedForEncoding(AudioFormat format) => BaseConversionParameters.ContainsKey(format);
 
+        /// <summary>Whether a conversion to <paramref name="format"/> can write <paramref name="bitDepth"/>-bit audio.</summary>
+        public static bool SupportsBitDepth(AudioFormat format, int bitDepth) =>
+            BitDepthParameters.TryGetValue(format, out Func<int, string[]>? parameters) && parameters(bitDepth).Length > 0;
+
+        /// <summary>Whether a conversion to <paramref name="format"/> writes 16-bit audio unless it is given a bit depth.</summary>
+        public static bool WritesSixteenBitByDefault(AudioFormat format) => format is AudioFormat.WAV or AudioFormat.AIFF;
+
         ///// <summary>
         ///// Checks if a given audio format supports embedded metadata tags.
         ///// </summary>
@@ -670,13 +696,14 @@ namespace NzbDrone.Plugin.Sleezer.Core.Model
         /// Gets the actual audio codec from a file using FFmpeg and returns the corresponding AudioFormat.
         /// </summary>
         /// <param name="filePath">Path to the audio file</param>
+        /// <param name="cancellationToken">Stops the probe; the format then reads as Unknown</param>
         /// <returns>AudioFormat enum value or AudioFormat.Unknown if codec is not supported or detection fails</returns>
-        public static async Task<AudioFormat> GetSupportedCodecAsync(string filePath)
+        public static async Task<AudioFormat> GetSupportedCodecAsync(string filePath, CancellationToken cancellationToken = default)
         {
             try
             {
                 using FfmpegInput input = FfmpegPaths.Input(filePath);
-                IMediaInfo mediaInfo = await XabeFFmpeg.GetMediaInfo(input.Path);
+                IMediaInfo mediaInfo = await XabeFFmpeg.GetMediaInfo(input.Path, cancellationToken);
                 IAudioStream? audioStream = mediaInfo.AudioStreams.FirstOrDefault();
 
                 if (audioStream == null)

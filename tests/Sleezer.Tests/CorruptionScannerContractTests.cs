@@ -316,7 +316,7 @@ public class CorruptionScannerContractTests : IDisposable
         FfmpegDecodeCheck.ProblemAsync("ffmpeg", path, 60, CancellationToken.None);
 
     // GitHub sets CI=true, and ci.yml installs ffmpeg: there a missing ffmpeg fails instead of skipping.
-    private static void RequireFfmpeg()
+    internal static void RequireFfmpeg()
     {
         if (IsFfmpegAvailable())
             return;
@@ -335,25 +335,11 @@ public class CorruptionScannerContractTests : IDisposable
     private static void GenerateNoise(string outPath, string codec = "flac") =>
         Ffmpeg("-f", "lavfi", "-i", "anoisesrc=d=2:c=pink:a=0.3:seed=270", "-ac", "2", "-c:a", codec, outPath);
 
-    private static void Ffmpeg(params string[] args)
+    internal static void Ffmpeg(params string[] args)
     {
-        ProcessStartInfo psi = new()
-        {
-            FileName = "ffmpeg",
-            RedirectStandardError = true,
-            RedirectStandardOutput = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        };
-        foreach (string arg in (string[])["-v", "error", "-y", .. args])
-            psi.ArgumentList.Add(arg);
-
-        using Process proc = new() { StartInfo = psi };
-        proc.Start();
-        string err = proc.StandardError.ReadToEnd();
-        proc.WaitForExit(15_000);
-        if (proc.ExitCode != 0 || !File.Exists(args[^1]))
-            throw new InvalidOperationException($"ffmpeg fixture generation failed: exit={proc.ExitCode}\n{err}");
+        (int exitCode, _, string err) = Tool.Run("ffmpeg", ["-v", "error", "-y", .. args]);
+        if (exitCode != 0 || !File.Exists(args[^1]))
+            throw new InvalidOperationException($"ffmpeg fixture generation failed: exit={exitCode}\n{err}");
     }
 
     // An ffmpeg FLAC ends with its last frame's CRC-16, so the samples decode unchanged.
@@ -409,21 +395,7 @@ public class CorruptionScannerContractTests : IDisposable
         if (_ffmpegCached.HasValue) return _ffmpegCached.Value;
         try
         {
-            ProcessStartInfo psi = new()
-            {
-                FileName = "ffmpeg",
-                Arguments = "-version",
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-            };
-            using Process proc = new() { StartInfo = psi };
-            proc.Start();
-            _ = proc.StandardOutput.ReadToEnd();
-            _ = proc.StandardError.ReadToEnd();
-            proc.WaitForExit(5_000);
-            _ffmpegCached = proc.ExitCode == 0;
+            _ffmpegCached = Tool.Run("ffmpeg", ["-version"]).ExitCode == 0;
         }
         catch (Exception)
         {

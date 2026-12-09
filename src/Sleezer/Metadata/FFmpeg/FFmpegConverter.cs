@@ -33,7 +33,19 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
         // file. Keyed by the absolute path the converter is targeting.
         private static readonly ConcurrentDictionary<string, byte> _inFlight = new();
 
+        // Read by codec, not extension: .m4a and .mp4 hold AAC or ALAC, .ogg Vorbis, Opus or FLAC.
+        private static readonly HashSet<string> MultiCodecExtensions = new(StringComparer.OrdinalIgnoreCase) { ".m4a", ".mp4", ".ogg" };
+
+        // Rules and the guard compare a lossy bitrate rounded to a standard step; the cap uses it as measured.
+        private sealed record SourceAudio(AudioFormat Format, int? Bitrate, int? BitDepth)
+        {
+            public int? StepBitrate => Bitrate is int kbps ? AudioFormatHelper.RoundToStandardBitrate(kbps) : null;
+        }
+
         public override string Name => "FFmpeg & Post-Processing";
+
+        /// <summary>How long probing one file may take before it is left as it is.</summary>
+        internal TimeSpan ProbeTimeout { get; set; } = TimeSpan.FromSeconds(60);
 
         public override MetadataFile FindMetadataFile(Artist artist, string path) => default!;
 
@@ -90,8 +102,8 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
                     await ConversionGate.WaitAsync().ConfigureAwait(false);
                     try
                     {
-                        if (await ShouldConvertTrack(trackFile).ConfigureAwait(false))
-                            await ConvertTrack(trackFile).ConfigureAwait(false);
+                        if (await SourceToConvert(trackFile).ConfigureAwait(false) is { } source)
+                            await ConvertTrack(trackFile, source).ConfigureAwait(false);
                         else
                             _logger.Trace("FFmpeg: no rule matched for {Path}", trackFile.OriginalFilePath);
                     }
@@ -108,19 +120,13 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
             return null!;
         }
 
-        private async Task ConvertTrack(TrackFile trackFile)
+        private async Task ConvertTrack(TrackFile trackFile, SourceAudio source)
         {
-            AudioFormat trackFormat = await GetTrackAudioFormatAsync(trackFile.Path);
-            if (trackFormat == AudioFormat.Unknown)
+            ConversionResult result = GetTargetConversionForTrack(source, trackFile);
+            if (result.IsBlocked || !KeepsSourceBitDepth(result, source, trackFile.Path) || !KeepsSourceBitrate(result, source, trackFile.Path))
                 return;
 
-            int? currentBitrate = await GetTrackBitrateAsync(trackFile.Path);
-
-            ConversionResult result = await GetTargetConversionForTrack(trackFormat, currentBitrate, trackFile);
-            if (result.IsBlocked)
-                return;
-
-            LogConversionPlan(trackFormat, currentBitrate, result.TargetFormat, result.TargetBitrate, trackFile.Path);
+            LogConversionPlan(source.Format, source.Bitrate, result.TargetFormat, result.TargetBitrate, trackFile.Path);
 
             await PerformConversion(trackFile, result);
         }
@@ -158,18 +164,23 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
                     sw.ElapsedMilliseconds, sourcePath, result.TargetFormat);
         }
 
-        private async Task<int?> GetTrackBitrateAsync(string filePath)
+        /// <summary>The audio stream's bitrate in kbps, as measured; null when it can't be read.</summary>
+        private async Task<int?> GetTrackBitrateAsync(string filePath, CancellationToken cancellationToken)
         {
             try
             {
                 using FfmpegInput input = FfmpegPaths.Input(filePath);
-                IMediaInfo mediaInfo = await XabeFFmpeg.GetMediaInfo(input.Path);
+                IMediaInfo mediaInfo = await XabeFFmpeg.GetMediaInfo(input.Path, cancellationToken);
                 IAudioStream? audioStream = mediaInfo.AudioStreams.FirstOrDefault();
 
                 if (audioStream == null)
                     return null;
 
-                return AudioFormatHelper.RoundToStandardBitrate((int)(audioStream.Bitrate / 1000));
+                if (audioStream.Bitrate > 0)
+                    return (int)(audioStream.Bitrate / 1000);
+
+                // ffprobe gives an Opus stream no bitrate, and the container's counts the cover art.
+                return await PacketBitrateAsync(input.Path, audioStream.Duration, cancellationToken);
             }
             catch (Exception ex)
             {
@@ -178,13 +189,24 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
             }
         }
 
-        private async Task<int?> GetTrackBitDepthAsync(string filePath)
+        /// <summary>The first audio stream's bitrate in kbps from the size of its packets; null when it has none.</summary>
+        private static async Task<int?> PacketBitrateAsync(string path, TimeSpan duration, CancellationToken cancellationToken)
+        {
+            if (duration <= TimeSpan.Zero)
+                return null;
+
+            string probeOutput = await Probe.New().Start($"-v error -select_streams a:0 -show_entries packet=size -of csv=p=0 \"{path}\"", cancellationToken);
+            long bytes = probeOutput.Split('\n', StringSplitOptions.RemoveEmptyEntries).Sum(line => long.TryParse(line.Trim(), out long size) ? size : 0);
+            return bytes > 0 ? (int)(bytes * 8 / duration.TotalSeconds / 1000) : null;
+        }
+
+        private async Task<int?> GetTrackBitDepthAsync(string filePath, CancellationToken cancellationToken)
         {
             try
             {
                 using FfmpegInput input = FfmpegPaths.Input(filePath);
                 string probeArgs = $"-v error -select_streams a:0 -show_entries stream=bits_per_raw_sample,sample_fmt -of default=noprint_wrappers=1 \"{input.Path}\"";
-                string probeOutput = await Probe.New().Start(probeArgs);
+                string probeOutput = await Probe.New().Start(probeArgs, cancellationToken);
 
                 if (string.IsNullOrWhiteSpace(probeOutput))
                     return null;
@@ -211,33 +233,64 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
         }
 
 
-        private ConversionResult ShouldBlockConversion(ConversionRule rule, AudioFormat trackFormat, int? currentBitrate, int? currentBitDepth)
+        /// <summary>Gives a target without a bit depth the source's when it can write it; false when a WAV or AIFF target can't.</summary>
+        private bool KeepsSourceBitDepth(ConversionResult result, SourceAudio source, string path)
+        {
+            if (result.TargetBitDepth.HasValue)
+                return true;
+
+            if (source.BitDepth is int depth && AudioMetadataHandler.SupportsBitDepth(result.TargetFormat, depth))
+            {
+                result.TargetBitDepth = depth;
+                return true;
+            }
+
+            if (!AudioMetadataHandler.WritesSixteenBitByDefault(result.TargetFormat))
+                return true;
+
+            _logger.Warn("Not converting {Path} to {Target}: its bit depth ({BitDepth}) can't be kept", path, result.TargetFormat, source.BitDepth);
+            return false;
+        }
+
+        /// <summary>Caps a target without a bitrate at a lossy source's; false when its bitrate is unreadable or below the target's lowest.</summary>
+        private bool KeepsSourceBitrate(ConversionResult result, SourceAudio source, string path)
+        {
+            // A lossy source only reaches here with a lossy target: the guard refuses a lossless one.
+            if (result.TargetBitrate.HasValue || !AudioFormatHelper.IsLossyFormat(source.Format))
+                return true;
+
+            // The format's floor can lift a capped bitrate back above the source's.
+            int? capped = source.Bitrate is int bitrate ? Math.Min(bitrate, AudioFormatHelper.GetDefaultBitrate(result.TargetFormat)) : null;
+            if (capped is int kbps && AudioFormatHelper.ClampBitrate(result.TargetFormat, kbps) <= kbps)
+            {
+                result.TargetBitrate = kbps;
+                return true;
+            }
+
+            string reason = source.Bitrate is int read ? $"its {read}kbps is below the lowest {result.TargetFormat} writes" : "its bitrate could not be read";
+            _logger.Warn("Not converting {Path} to {Target}: {Reason}", path, result.TargetFormat, reason);
+            return false;
+        }
+
+        private ConversionResult ShouldBlockConversion(ConversionRule rule, SourceAudio source)
         {
             if (rule.TargetFormat == AudioFormat.Unknown)
                 return ConversionResult.Blocked();
 
-            if (ConversionGuard.BlockReason(trackFormat, currentBitrate, currentBitDepth, rule.TargetFormat, rule.TargetBitrate, rule.TargetBitDepth) is not string reason)
+            if (ConversionGuard.BlockReason(source.Format, source.StepBitrate, source.BitDepth, rule.TargetFormat, rule.TargetBitrate, rule.TargetBitDepth) is not string reason)
                 return ConversionResult.FromRule(rule);
 
-            _logger.Warn("Not converting {Source} to {Target}: {Reason}", trackFormat, rule.TargetFormat, reason);
+            _logger.Warn("Not converting {Source} to {Target}: {Reason}", source.Format, rule.TargetFormat, reason);
             return ConversionResult.Blocked();
         }
 
-        private async Task<ConversionResult> GetTargetConversionForTrack(AudioFormat trackFormat, int? currentBitrate, TrackFile trackFile)
+        private ConversionResult GetTargetConversionForTrack(SourceAudio source, TrackFile trackFile)
         {
-            int? currentBitDepth = null;
-
-            // Get current bit depth for lossless formats
-            if (!AudioFormatHelper.IsLossyFormat(trackFormat))
-            {
-                currentBitDepth = await GetTrackBitDepthAsync(trackFile.Path);
-            }
-
             // Check artist tag rule first
             ConversionRule? artistRule = GetArtistTagRule(trackFile);
             if (artistRule != null)
             {
-                ConversionResult result = ShouldBlockConversion(artistRule, trackFormat, currentBitrate, currentBitDepth);
+                ConversionResult result = ShouldBlockConversion(artistRule, source);
                 if (result.IsBlocked)
                     return result;
 
@@ -252,10 +305,10 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
                 if (!RuleParser.TryParseRule(ruleEntry.Key, ruleEntry.Value, out ConversionRule rule))
                     continue;
 
-                if (!IsRuleMatching(rule, trackFormat, currentBitrate))
+                if (!IsRuleMatching(rule, source))
                     continue;
 
-                ConversionResult result = ShouldBlockConversion(rule, trackFormat, currentBitrate, currentBitDepth);
+                ConversionResult result = ShouldBlockConversion(rule, source);
                 if (result.IsBlocked)
                     return result;
 
@@ -263,34 +316,50 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
             }
 
             // A Convert toggle gets the same guard as a rule: an MP3 never becomes FLAC.
-            return ShouldBlockConversion(new ConversionRule { TargetFormat = (AudioFormat)Settings.TargetFormat }, trackFormat, currentBitrate, currentBitDepth);
+            return ShouldBlockConversion(new ConversionRule { TargetFormat = (AudioFormat)Settings.TargetFormat }, source);
         }
 
-        private async Task<bool> ShouldConvertTrack(TrackFile trackFile)
+        /// <summary>The file as probed when a tag, rule or Convert toggle applies to it; null when nothing does.</summary>
+        private async Task<SourceAudio?> SourceToConvert(TrackFile trackFile)
         {
             ConversionRule? artistRule = GetArtistTagRule(trackFile);
             if (artistRule != null && artistRule.TargetFormat == AudioFormat.Unknown)
             {
                 _logger.Debug("Skipping conversion due to no-conversion artist tag for {Artist}", trackFile.Artist?.Value?.Name);
-                return false;
+                return null;
             }
 
             // No rule could match, so the file isn't probed.
             if (artistRule == null && !AnyRuleSet())
-                return false;
+                return null;
 
-            AudioFormat trackFormat = await GetTrackAudioFormatAsync(trackFile.Path);
+            // A stalled ffprobe would hold the conversion gate, and every import behind it.
+            // A probe cut off can return part of its output, so its file is left as it is.
+            using CancellationTokenSource probing = new(ProbeTimeout);
+            AudioFormat trackFormat = await GetTrackAudioFormatAsync(trackFile.Path, probing.Token);
             if (trackFormat == AudioFormat.Unknown)
-                return false;
+                return NotProbed(probing, trackFile.Path);
 
-            int? currentBitrate = await GetTrackBitrateAsync(trackFile.Path);
-            _logger.Trace("Probed bitrate for {Path}: {Bitrate}kbps", trackFile.Path, currentBitrate ?? 0);
+            // Before any rule is matched: a Key's filter reads a lossy file's bitrate and a lossless file's bit depth.
+            bool lossy = AudioFormatHelper.IsLossyFormat(trackFormat);
+            int? currentBitrate = lossy ? await GetTrackBitrateAsync(trackFile.Path, probing.Token) : null;
+            int? currentBitDepth = lossy ? null : await GetTrackBitDepthAsync(trackFile.Path, probing.Token);
+            if (probing.IsCancellationRequested)
+                return NotProbed(probing, trackFile.Path);
+            _logger.Trace("Probed {Path}: bitrate {Bitrate}kbps, bit depth {BitDepth}", trackFile.Path, currentBitrate, currentBitDepth);
 
-            if (artistRule != null)
-                return true;
-            if (MatchesAnyCustomRule(trackFormat, currentBitrate))
-                return true;
-            return IsFormatEnabledForConversion(trackFormat);
+            SourceAudio source = new(trackFormat, currentBitrate, currentBitDepth);
+            if (artistRule != null || MatchesAnyCustomRule(source) || IsFormatEnabledForConversion(trackFormat))
+                return source;
+            return null;
+        }
+
+        /// <summary>Null, with a Warn when probing ran past its deadline.</summary>
+        private SourceAudio? NotProbed(CancellationTokenSource probing, string path)
+        {
+            if (probing.IsCancellationRequested)
+                _logger.Warn("Not converting {Path}: probing it took over {Seconds}s", path, ProbeTimeout.TotalSeconds);
+            return null;
         }
 
         private ConversionRule? GetArtistTagRule(TrackFile trackFile)
@@ -309,36 +378,31 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
             return null;
         }
 
-        private bool MatchesAnyCustomRule(AudioFormat trackFormat, int? currentBitrate) =>
-            Settings.CustomConversion.Any(ruleEntry => RuleParser.TryParseRule(ruleEntry.Key, ruleEntry.Value, out ConversionRule rule) && IsRuleMatching(rule, trackFormat, currentBitrate));
+        private bool MatchesAnyCustomRule(SourceAudio source) =>
+            Settings.CustomConversion.Any(ruleEntry => RuleParser.TryParseRule(ruleEntry.Key, ruleEntry.Value, out ConversionRule rule) && IsRuleMatching(rule, source));
 
-        private bool IsRuleMatching(ConversionRule rule, AudioFormat trackFormat, int? currentBitrate)
+        private bool IsRuleMatching(ConversionRule rule, SourceAudio source)
         {
-            bool formatMatches = rule.MatchesFormat(trackFormat);
-            bool bitrateMatches = rule.MatchesBitrate(currentBitrate);
-            if (formatMatches && bitrateMatches)
-            {
-                _logger.Debug("Matched conversion rule {Rule}", rule);
-                return true;
-            }
-            return false;
+            if (!rule.Matches(source.Format, source.StepBitrate, source.BitDepth))
+                return false;
+
+            _logger.Debug("Matched conversion rule {Rule}", rule);
+            return true;
         }
 
-        private async Task<AudioFormat> GetTrackAudioFormatAsync(string trackPath)
+        private async Task<AudioFormat> GetTrackAudioFormatAsync(string trackPath, CancellationToken cancellationToken)
         {
             string extension = Path.GetExtension(trackPath);
 
-            // For .m4a files, use codec detection since they can contain AAC or ALAC
-            if (string.Equals(extension, ".m4a", StringComparison.OrdinalIgnoreCase))
+            if (MultiCodecExtensions.Contains(extension))
             {
-                AudioFormat detectedFormat = await AudioMetadataHandler.GetSupportedCodecAsync(trackPath);
+                AudioFormat detectedFormat = await AudioMetadataHandler.GetSupportedCodecAsync(trackPath, cancellationToken);
                 if (detectedFormat != AudioFormat.Unknown)
-                {
-                    _logger.Trace("Detected codec-based format {Format} for .m4a {Path}", detectedFormat, trackPath);
-                    return detectedFormat;
-                }
-
-                _logger.Warn("Failed to detect codec for .m4a, falling back to extension-based detection: {Path}", trackPath);
+                    _logger.Trace("Detected codec-based format {Format} for {Path}", detectedFormat, trackPath);
+                else if (!cancellationToken.IsCancellationRequested)
+                    _logger.Warn("Not converting {Path}: the codec inside it could not be identified", trackPath);
+                // No fallback to the extension: an .ogg taken for Vorbis could hold FLAC.
+                return detectedFormat;
             }
 
             // For all other extensions, use extension-based detection

@@ -11,7 +11,7 @@ public partial class SettingsHelpTextTests
     [Fact]
     public void No_settings_help_runs_past_a_short_sentence()
     {
-        string src = Path.Combine(RepoRoot(), "src");
+        string src = Path.Combine(RepoPaths.Root(), "src");
         List<string> tooLong = [];
         foreach (string file in Directory.EnumerateFiles(src, "*.cs", SearchOption.AllDirectories))
         {
@@ -38,14 +38,6 @@ public partial class SettingsHelpTextTests
         HelpRegex().Matches(code)
             .Select(m => m.Groups["text"].Value)
             .Where(help => help.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length > MaxWords);
-
-    private static string RepoRoot()
-    {
-        DirectoryInfo? dir = new(AppContext.BaseDirectory);
-        while (dir != null && !File.Exists(Path.Combine(dir.FullName, "Sleezer.sln")))
-            dir = dir.Parent;
-        return dir?.FullName ?? throw new DirectoryNotFoundException("Sleezer.sln not found above " + AppContext.BaseDirectory);
-    }
 
     [GeneratedRegex("""(?:\bHelpText(?:Warning)?\s*=|const\s+string\s+\w*Help\w*\s*=)\s*"(?<text>(?:[^"\\\r\n]|\\.)*)\x22""")]
     private static partial Regex HelpRegex();

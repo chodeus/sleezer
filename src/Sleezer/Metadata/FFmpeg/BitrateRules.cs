@@ -38,8 +38,8 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
     public class ConversionRule
     {
         public AudioFormat SourceFormat { get; set; }
-        public ComparisonOperator? SourceBitrateOperator { get; set; }
-        public int? SourceBitrateValue { get; set; }
+        public ComparisonOperator? SourceOperator { get; set; }
+        public int? SourceValue { get; set; }
         public AudioFormat TargetFormat { get; set; }
         public int? TargetBitrate { get; set; }
         public int? TargetBitDepth { get; set; }
@@ -54,14 +54,31 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
 
         public bool IsCategoryRule => IsGlobalRule || IsLossyRule || IsLosslessRule;
 
-        public bool MatchesBitrate(int? currentBitrate)
+        public bool HasSourceConstraint => SourceOperator.HasValue && SourceValue.HasValue;
+
+        /// <summary>Whether a file of <paramref name="trackFormat"/> fits this rule's Key.</summary>
+        // A Key's filter reads the bitrate of a lossy file and the bit depth of a lossless one.
+        public bool Matches(AudioFormat trackFormat, int? bitrate, int? bitDepth) =>
+            MatchesFormat(trackFormat) && MatchesSourceConstraint(AudioFormatHelper.IsLossyFormat(trackFormat) ? bitrate : bitDepth);
+
+        private bool MatchesSourceConstraint(int? currentValue)
         {
-            if (!HasBitrateConstraints())
+            if (!HasSourceConstraint)
                 return true;
 
-            if (!currentBitrate.HasValue)
+            if (!currentValue.HasValue)
                 return false;
-            return EvaluateBitrateCondition(currentBitrate.Value);
+
+            return SourceOperator!.Value switch
+            {
+                ComparisonOperator.Equal => currentValue.Value == SourceValue!.Value,
+                ComparisonOperator.NotEqual => currentValue.Value != SourceValue!.Value,
+                ComparisonOperator.LessThan => currentValue.Value < SourceValue!.Value,
+                ComparisonOperator.LessThanOrEqual => currentValue.Value <= SourceValue!.Value,
+                ComparisonOperator.GreaterThan => currentValue.Value > SourceValue!.Value,
+                ComparisonOperator.GreaterThanOrEqual => currentValue.Value >= SourceValue!.Value,
+                _ => false
+            };
         }
 
         public bool MatchesFormat(AudioFormat trackFormat)
@@ -78,27 +95,6 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
             return SourceFormat == trackFormat;
         }
 
-        private bool HasBitrateConstraints() => SourceBitrateOperator.HasValue && SourceBitrateValue.HasValue;
-
-        private bool EvaluateBitrateCondition(int currentBitrate)
-        {
-            if (!SourceBitrateOperator.HasValue || !SourceBitrateValue.HasValue)
-                return false;
-
-            return SourceBitrateOperator.Value switch
-            {
-                ComparisonOperator.Equal => currentBitrate == SourceBitrateValue.Value,
-                ComparisonOperator.NotEqual => currentBitrate != SourceBitrateValue.Value,
-                ComparisonOperator.LessThan => currentBitrate < SourceBitrateValue.Value,
-                ComparisonOperator.LessThanOrEqual => currentBitrate <= SourceBitrateValue.Value,
-                ComparisonOperator.GreaterThan => currentBitrate > SourceBitrateValue.Value,
-                ComparisonOperator.GreaterThanOrEqual => currentBitrate >= SourceBitrateValue.Value,
-                _ => false
-            };
-        }
-
-        private string GetOperatorSymbol() => SourceBitrateOperator.HasValue ? OperatorSymbols.GetSymbol(SourceBitrateOperator.Value) : string.Empty;
-
         public override string ToString() => $"{FormatSourcePart()}->{FormatTargetPart()}";
 
         private string FormatSourcePart()
@@ -113,8 +109,8 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
             else
                 source = SourceFormat.ToString();
 
-            if (HasBitrateConstraints())
-                source += GetOperatorSymbol() + SourceBitrateValue!.Value;
+            if (HasSourceConstraint)
+                source += OperatorSymbols.GetSymbol(SourceOperator!.Value) + SourceValue!.Value;
             return source;
         }
 
@@ -141,6 +137,7 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
         public const string LessThanOrEqual = "<=";
         public const string GreaterThan = ">";
         public const string GreaterThanOrEqual = ">=";
+        public const string Colon = ":";
 
         public static string GetSymbol(ComparisonOperator op)
         {
@@ -156,19 +153,16 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
             };
         }
 
-        public static ComparisonOperator? FromSymbol(string symbol)
+        public static ComparisonOperator? FromSymbol(string symbol) => symbol switch
         {
-            return symbol switch
-            {
-                Equal => ComparisonOperator.Equal,
-                NotEqual => ComparisonOperator.NotEqual,
-                LessThan => ComparisonOperator.LessThan,
-                LessThanOrEqual => ComparisonOperator.LessThanOrEqual,
-                GreaterThan => ComparisonOperator.GreaterThan,
-                GreaterThanOrEqual => ComparisonOperator.GreaterThanOrEqual,
-                _ => null
-            };
-        }
+            Equal or Colon => ComparisonOperator.Equal,
+            NotEqual => ComparisonOperator.NotEqual,
+            LessThan => ComparisonOperator.LessThan,
+            LessThanOrEqual => ComparisonOperator.LessThanOrEqual,
+            GreaterThan => ComparisonOperator.GreaterThan,
+            GreaterThanOrEqual => ComparisonOperator.GreaterThanOrEqual,
+            _ => null
+        };
     }
 
     public enum ComparisonOperator
@@ -187,6 +181,7 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
         public const string LossyRuleIdentifier = "lossy";
         public const string LosslessRuleIdentifier = "lossless";
         public const string NoConversionTag = "no-conversion";
+        private const int MaxBitDepth = 64;
         private static readonly Logger _logger = NzbDroneLogger.GetLogger(typeof(RuleParser));
 
         public static bool TryParseRule(string sourceKey, string targetValue, out ConversionRule rule)
@@ -259,21 +254,20 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
 
             if (sourceMatch.Groups[2].Success && sourceMatch.Groups[3].Success)
             {
-                // Category rules (all, lossy, lossless) cannot have bitrate constraints
                 if (rule.IsCategoryRule)
                 {
-                    _logger.Warn("Invalid: Bitrate constraints not applicable to category rules (all, lossy, lossless)");
+                    _logger.Warn("Invalid: a filter does not apply to the groups all, lossy and lossless");
                     return false;
                 }
 
-                if (!AudioFormatHelper.IsLossyFormat(rule.SourceFormat))
+                if (!ParseSourceConstraints(sourceMatch.Groups[2].Value, sourceMatch.Groups[3].Value, rule))
+                    return false;
+
+                if (!AudioFormatHelper.IsLossyFormat(rule.SourceFormat) && rule.SourceValue > MaxBitDepth)
                 {
-                    _logger.Warn("Invalid: Bitrate constraints not applicable to lossless format");
+                    _logger.Warn("Invalid: a filter on {0} compares bit depth, so {1} can't match", rule.SourceFormat, rule.SourceValue);
                     return false;
                 }
-
-                if (!ParseSourceBitrateConstraints(sourceMatch.Groups[2].Value, sourceMatch.Groups[3].Value, rule))
-                    return false;
             }
 
             return true;
@@ -302,7 +296,9 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
                 return true;
             }
 
-            if (!Enum.TryParse(formatName, true, out AudioFormat sourceFormat))
+            // A Key names the format the converter detects: ogg is Vorbis, mp4 and m4a are AAC.
+            AudioFormat sourceFormat = AudioFormatHelper.GetAudioFormatFromCodec(formatName);
+            if (sourceFormat == AudioFormat.Unknown)
             {
                 _logger.Debug("Invalid source format: {0}", formatName);
                 return false;
@@ -312,11 +308,11 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
             return true;
         }
 
-        private static bool ParseSourceBitrateConstraints(string operatorStr, string bitrateStr, ConversionRule rule)
+        private static bool ParseSourceConstraints(string operatorStr, string valueStr, ConversionRule rule)
         {
-            if (!int.TryParse(bitrateStr, out int bitrateValue))
+            if (!int.TryParse(valueStr, out int value))
             {
-                _logger.Debug("Invalid source bitrate value: {0}", bitrateStr);
+                _logger.Debug("Invalid source filter value: {0}", valueStr);
                 return false;
             }
 
@@ -327,8 +323,8 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
                 return false;
             }
 
-            rule.SourceBitrateOperator = comparisonOp.Value;
-            rule.SourceBitrateValue = bitrateValue;
+            rule.SourceOperator = comparisonOp.Value;
+            rule.SourceValue = value;
             return true;
         }
 
@@ -351,7 +347,7 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
             if (targetMatch.Groups[3].Success && targetMatch.Groups[3].Value == "cbr")
             {
                 // CBR only makes sense for lossy formats
-                if (!AudioFormatHelper.IsLossyFormat(rule.TargetFormat))
+                if (!AudioFormatHelper.IsLossyTarget(rule.TargetFormat))
                 {
                     _logger.Warn("CBR flag is not applicable to lossless format {0}. Lossless formats are inherently variable bitrate.", rule.TargetFormat);
                     return false;
@@ -389,12 +385,11 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
                 return false;
             }
 
-            if (!AudioFormatHelper.IsLossyFormat(rule.TargetFormat))
+            if (!AudioFormatHelper.IsLossyTarget(rule.TargetFormat))
             {
-                if (targetValue != 16 && targetValue != 24 && targetValue != 32)
+                if (!AudioMetadataHandler.SupportsBitDepth(rule.TargetFormat, targetValue))
                 {
-                    _logger.Warn("Invalid bit depth {0} for lossless format {1}. Must be 16, 24, or 32",
-                        targetValue, rule.TargetFormat);
+                    _logger.Warn("Invalid bit depth {0}: a conversion to {1} can't write it", targetValue, rule.TargetFormat);
                     return false;
                 }
                 rule.TargetBitDepth = targetValue;
@@ -413,7 +408,7 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
             return true;
         }
 
-        [GeneratedRegex(@"^([a-zA-Z0-9]+)(?:([!<>=]{1,2})(\d+))?$", RegexOptions.Compiled)]
+        [GeneratedRegex(@"^([a-zA-Z0-9]+)(?:([:!<>=]{1,2})(\d+))?$", RegexOptions.Compiled)]
         private static partial Regex SourceFormatRegex();
 
         [GeneratedRegex(@"^([a-zA-Z0-9]+)(?::(\d+)k?)?(?::(cbr))?$", RegexOptions.Compiled)]
