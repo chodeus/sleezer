@@ -226,10 +226,11 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
             return false;
         }
 
-        /// <summary>Caps a lossy target without a bitrate at the source's; false when that would still raise it.</summary>
+        /// <summary>Caps a target without a bitrate at a lossy source's; false when its bitrate is unreadable or below the target's lowest.</summary>
         private bool KeepsSourceBitrate(ConversionResult result, SourceAudio source, string path)
         {
-            if (result.TargetBitrate.HasValue || !AudioFormatHelper.IsLossyFormat(source.Format) || !AudioFormatHelper.IsLossyTarget(result.TargetFormat))
+            // A lossy source only reaches here with a lossy target: the guard refuses a lossless one.
+            if (result.TargetBitrate.HasValue || !AudioFormatHelper.IsLossyFormat(source.Format))
                 return true;
 
             // The format's floor can lift a capped bitrate back above the source's.
@@ -240,7 +241,8 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
                 return true;
             }
 
-            _logger.Warn("Not converting {Path} to {Target}: its bitrate ({Bitrate}kbps) is unknown or below the lowest {Target} writes", path, result.TargetFormat, source.Bitrate, result.TargetFormat);
+            string reason = source.Bitrate is int read ? $"its {read}kbps is below the lowest {result.TargetFormat} writes" : "its bitrate could not be read";
+            _logger.Warn("Not converting {Path} to {Target}: {Reason}", path, result.TargetFormat, reason);
             return false;
         }
 

@@ -64,17 +64,34 @@ public sealed class FFmpegConverterLiveTests : IDisposable
         Assert.InRange(Format(file.Path, "bit_rate"), 185_000, 210_000);
     }
 
-    [Fact]
-    public void A_lossy_target_without_a_bitrate_keeps_a_lower_source_bitrate()
+    // OGG's default is 224k. CBR lands just above the bitrate it is held at.
+    [Theory]
+    [InlineData("ogg:cbr", 120_000, 145_000)]
+    [InlineData("ogg:64:cbr", 55_000, 75_000)]
+    public void A_lossy_target_takes_its_own_bitrate_or_a_lower_lossy_source_one(string value, int low, int high)
     {
         CorruptionScannerContractTests.RequireFfmpeg();
         TrackFile file = new() { Path = Mp3("128.mp3", "128k") };
 
-        Converter("mp3", "ogg:cbr").TrackMetadata(new Artist(), file);
+        Converter("mp3", value).TrackMetadata(new Artist(), file);
 
-        // OGG's default is 224k; held at the source's 128k, CBR lands just above it.
         Assert.Equal(".ogg", Path.GetExtension(file.Path));
-        Assert.InRange(Format(file.Path, "bit_rate"), 120_000, 145_000);
+        Assert.InRange(Format(file.Path, "bit_rate"), low, high);
+    }
+
+    [Fact]
+    public void A_lossless_source_converts_at_the_target_default_whatever_its_bitrate()
+    {
+        CorruptionScannerContractTests.RequireFfmpeg();
+        string path = Path.Combine(_dir, "tone.flac");
+        CorruptionScannerContractTests.Ffmpeg("-f", "lavfi", "-i", "sine=frequency=440:duration=5", "-ar", "48000", "-c:a", "flac", "-sample_fmt", "s16", path);
+        TrackFile file = new() { Path = path };
+        Assert.True(Format(path, "bit_rate") < 224_000, "the tone should compress below OGG's default");
+
+        Converter("flac", "ogg:cbr").TrackMetadata(new Artist(), file);
+
+        Assert.Equal(".ogg", Path.GetExtension(file.Path));
+        Assert.InRange(Format(file.Path, "bit_rate"), 200_000, 250_000);
     }
 
     [Fact]
