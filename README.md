@@ -44,6 +44,7 @@ Sleezer builds on Tubifarry and TrevTV's Deezer and Tidal plugins, and adds:
 
 * Queue Cleaner removes through the download client, keeps Blocklist Only items queued, and renames every file.
 * FFmpeg from Sleezer's own builds, SHA-256 checked and updated daily.
+* FFmpeg conversion to WAV or AIFF keeps the bit depth and sample rate, and `ogg` and `mp4` rules match Vorbis and AAC files.
 * Search Sniper counts custom format score in Cutoff Not Met.
 * Logins and API keys masked in logs.
 * Builds for current Lidarr and for Lidarr 4.0 (`net10.0`).
@@ -253,7 +254,7 @@ Its results are checked against MusicBrainz under **Strict Matching**, one of th
 
 ### FFmpeg 🎛️
 
-The **FFmpeg & Post-Processing** entry (the component formerly known as "Codec Tinker" in Tubifarry) does two jobs. It converts imported audio files between formats: you can set default rules (e.g. "convert all WAV to FLAC", "convert AAC ≥ 256k to MP3 320k") or per-artist overrides. Its **FFmpeg Path** also serves everything else that runs ffmpeg: the corrupt-file scan described in the next section and the Tidal download client's M4A options.
+The **FFmpeg & Post-Processing** entry (the component formerly known as "Codec Tinker" in Tubifarry) does two jobs. It converts imported audio files between formats: you can set default rules (e.g. "convert all WAV to FLAC", "convert 24-bit FLAC to 16-bit") or per-artist overrides. Its **FFmpeg Path** also serves everything else that runs ffmpeg: the corrupt-file scan described in the next section and the Tidal download client's M4A options.
 
 **FFmpeg Path** is required either way. It is the only place Sleezer installs ffmpeg: saving the entry installs it there if it is missing. Conversion and the corrupt scan's decode check use the newest ffmpeg Sleezer can find in that path, `$FFMPEG` or the host `PATH`, so a newer system ffmpeg is used over the downloaded copy.
 
@@ -267,9 +268,9 @@ The **FFmpeg & Post-Processing** entry (the component formerly known as "Codec T
 
 #### Conversion targets and bitrates
 
-The **Default Conversion Settings** dropdown offers four targets: **AAC, MP3, Opus, FLAC**. Custom rules (below) can additionally target **ALAC, WAV, Vorbis/OGG, AIFF, AMR, WMA**.
+The **Target Format** dropdown offers four targets: **AAC, MP3, Opus, FLAC**. Custom rules (below) can additionally target **ALAC, WAV, Vorbis/OGG, AIFF, AMR, WMA**.
 
-For lossy targets you may specify a bitrate in kbps. Out-of-range values are clamped to the format's min/max, then rounded to the nearest standard step (`32, 64, 96, 128, 160, 192, 256, 320, 384, 448, 510`):
+For lossy targets you may specify a bitrate in kbps, rounded to the nearest standard step (`32, 64, 96, 128, 160, 192, 256, 320, 384, 448, 510`). A custom rule with a bitrate outside the format's range can't be saved; an artist tag's is clamped to the range:
 
 | Target | Default | Min | Max |
 |--------|--------:|----:|----:|
@@ -280,7 +281,7 @@ For lossy targets you may specify a bitrate in kbps. Out-of-range values are cla
 | WMA    | 192 | 48 | 320 |
 | AMR    | 12  | 5  | 12  |
 
-Encoding is VBR by default; append `:cbr` to force constant bitrate. Lossless targets (FLAC, ALAC, WAV, AIFF) take an optional **bit-depth** instead of a bitrate — `16`, `24`, or `32`.
+Encoding is VBR by default; append `:cbr` to force constant bitrate. Lossless targets take an optional **bit depth** instead of a bitrate: `16` or `24` for FLAC and ALAC, `16`, `24` or `32` for WAV and AIFF. Without one, the file keeps its bit depth, except that FLAC and ALAC write a deeper source as 24-bit. A WAV or AIFF target leaves a file as it is when it can't keep its bit depth: 8-bit, 64-bit float, or unreadable. A lossless target keeps the sample rate.
 
 #### Custom Conversion Rules
 
@@ -289,19 +290,19 @@ A two-column list. The **Key** is the file you want to match; the **Value** is w
 | Key — match these files | Value — convert them to | Result |
 |-------------------------|-------------------------|--------|
 | `wav` | `flac` | every WAV → FLAC |
-| `all` | `alac` | everything → ALAC |
-| `aac>=256` | `mp3:320` | AAC at 256k or higher → 320k MP3 |
+| `all` | `alac` | every lossless file → ALAC; lossy files are left as they are |
+| `aac>=256` | `mp3:256` | AAC at 256k or higher → 256k MP3 |
 | `flac:24` | `flac:16` | 24-bit FLAC → 16-bit FLAC |
-| `lossy` | `opus:192:cbr` | any lossy file → 192k CBR Opus |
+| `lossy` | `opus:192:cbr` | any lossy file at 192k or higher → 192k CBR Opus |
 
 **What you can put in the Key:**
-* A format — `flac`, `mp3`, `aac`, `wav`, … — or a group: `all`, `lossy`, `lossless`.
-* Optionally, a bitrate filter on a *single lossy format* — `mp3>=256`, `aac<128`, `opus=192`. Operators: `=  !=  <  <=  >  >=`. Groups (`all`/`lossy`/`lossless`) can't take a filter.
+* A format — `flac`, `mp3`, `aac`, `wav`, … — or a group: `all`, `lossy`, `lossless`. `ogg` matches Vorbis files, and `mp4` and `m4a` match AAC.
+* Optionally, a filter on a single format: the bitrate of a lossy one (`mp3>=256`, `aac<128`, `opus=192`) or the bit depth of a lossless one (`flac:24`, `flac>16`, `wav<=16`). Operators: `:` (the same as `=`), `=  !=  <  <=  >  >=`. Groups (`all`/`lossy`/`lossless`) can't take a filter.
 
 **What you can put in the Value:**
 * A target format, optionally followed by a quality:
   * lossy target → bitrate in kbps: `mp3:320`, `opus:192`
-  * lossless target → bit-depth `16`/`24`/`32`: `flac:24`
+  * lossless target → bit depth (`16`/`24`, WAV and AIFF also `32`): `flac:24`
 * Add `:cbr` to a lossy target to force constant bitrate: `opus:192:cbr`.
 
 **No-upscaling rules.** Sleezer skips any rule that would fake quality the source doesn't have. There are three separate checks:
@@ -325,7 +326,7 @@ Artist tags take precedence over Custom Conversion Rules.
 
 #### Per-format toggles
 
-If you'd rather not write rules, the **convert-MP3 / convert-AAC / convert-FLAC / convert-WAV / convert-Opus / convert-Other** checkboxes simply convert any incoming file of that format to the **Default Conversion Settings** target. They only apply when no custom rule and no artist tag already matched the track.
+If you'd rather not write rules, the **convert-MP3 / convert-AAC / convert-FLAC / convert-WAV / convert-Opus / convert-Other** checkboxes simply convert any incoming file of that format to the **Target Format**. They only apply when no custom rule and no artist tag already matched the track.
 
 #### FFmpeg binary
 

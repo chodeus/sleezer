@@ -33,6 +33,8 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
         // file. Keyed by the absolute path the converter is targeting.
         private static readonly ConcurrentDictionary<string, byte> _inFlight = new();
 
+        private sealed record SourceAudio(AudioFormat Format, int? Bitrate, int? BitDepth);
+
         public override string Name => "FFmpeg & Post-Processing";
 
         public override MetadataFile FindMetadataFile(Artist artist, string path) => default!;
@@ -90,8 +92,8 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
                     await ConversionGate.WaitAsync().ConfigureAwait(false);
                     try
                     {
-                        if (await ShouldConvertTrack(trackFile).ConfigureAwait(false))
-                            await ConvertTrack(trackFile).ConfigureAwait(false);
+                        if (await SourceToConvert(trackFile).ConfigureAwait(false) is { } source)
+                            await ConvertTrack(trackFile, source).ConfigureAwait(false);
                         else
                             _logger.Trace("FFmpeg: no rule matched for {Path}", trackFile.OriginalFilePath);
                     }
@@ -108,19 +110,13 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
             return null!;
         }
 
-        private async Task ConvertTrack(TrackFile trackFile)
+        private async Task ConvertTrack(TrackFile trackFile, SourceAudio source)
         {
-            AudioFormat trackFormat = await GetTrackAudioFormatAsync(trackFile.Path);
-            if (trackFormat == AudioFormat.Unknown)
+            ConversionResult result = GetTargetConversionForTrack(source, trackFile);
+            if (result.IsBlocked || !KeepsSourceBitDepth(result, source, trackFile.Path))
                 return;
 
-            int? currentBitrate = await GetTrackBitrateAsync(trackFile.Path);
-
-            ConversionResult result = await GetTargetConversionForTrack(trackFormat, currentBitrate, trackFile);
-            if (result.IsBlocked)
-                return;
-
-            LogConversionPlan(trackFormat, currentBitrate, result.TargetFormat, result.TargetBitrate, trackFile.Path);
+            LogConversionPlan(source.Format, source.Bitrate, result.TargetFormat, result.TargetBitrate, trackFile.Path);
 
             await PerformConversion(trackFile, result);
         }
@@ -211,33 +207,44 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
         }
 
 
-        private ConversionResult ShouldBlockConversion(ConversionRule rule, AudioFormat trackFormat, int? currentBitrate, int? currentBitDepth)
+        /// <summary>Gives a target without a bit depth the source's; false when a WAV or AIFF target can't keep it.</summary>
+        private bool KeepsSourceBitDepth(ConversionResult result, SourceAudio source, string path)
+        {
+            if (result.TargetBitDepth.HasValue)
+                return true;
+
+            if (source.BitDepth is int depth && AudioMetadataHandler.SupportsBitDepth(result.TargetFormat, depth))
+            {
+                result.TargetBitDepth = depth;
+                return true;
+            }
+
+            if (!AudioMetadataHandler.WritesSixteenBitByDefault(result.TargetFormat))
+                return true;
+
+            _logger.Warn("Not converting {Path} to {Target}: its bit depth ({BitDepth}) can't be kept", path, result.TargetFormat, source.BitDepth);
+            return false;
+        }
+
+        private ConversionResult ShouldBlockConversion(ConversionRule rule, SourceAudio source)
         {
             if (rule.TargetFormat == AudioFormat.Unknown)
                 return ConversionResult.Blocked();
 
-            if (ConversionGuard.BlockReason(trackFormat, currentBitrate, currentBitDepth, rule.TargetFormat, rule.TargetBitrate, rule.TargetBitDepth) is not string reason)
+            if (ConversionGuard.BlockReason(source.Format, source.Bitrate, source.BitDepth, rule.TargetFormat, rule.TargetBitrate, rule.TargetBitDepth) is not string reason)
                 return ConversionResult.FromRule(rule);
 
-            _logger.Warn("Not converting {Source} to {Target}: {Reason}", trackFormat, rule.TargetFormat, reason);
+            _logger.Warn("Not converting {Source} to {Target}: {Reason}", source.Format, rule.TargetFormat, reason);
             return ConversionResult.Blocked();
         }
 
-        private async Task<ConversionResult> GetTargetConversionForTrack(AudioFormat trackFormat, int? currentBitrate, TrackFile trackFile)
+        private ConversionResult GetTargetConversionForTrack(SourceAudio source, TrackFile trackFile)
         {
-            int? currentBitDepth = null;
-
-            // Get current bit depth for lossless formats
-            if (!AudioFormatHelper.IsLossyFormat(trackFormat))
-            {
-                currentBitDepth = await GetTrackBitDepthAsync(trackFile.Path);
-            }
-
             // Check artist tag rule first
             ConversionRule? artistRule = GetArtistTagRule(trackFile);
             if (artistRule != null)
             {
-                ConversionResult result = ShouldBlockConversion(artistRule, trackFormat, currentBitrate, currentBitDepth);
+                ConversionResult result = ShouldBlockConversion(artistRule, source);
                 if (result.IsBlocked)
                     return result;
 
@@ -252,10 +259,10 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
                 if (!RuleParser.TryParseRule(ruleEntry.Key, ruleEntry.Value, out ConversionRule rule))
                     continue;
 
-                if (!IsRuleMatching(rule, trackFormat, currentBitrate))
+                if (!IsRuleMatching(rule, source))
                     continue;
 
-                ConversionResult result = ShouldBlockConversion(rule, trackFormat, currentBitrate, currentBitDepth);
+                ConversionResult result = ShouldBlockConversion(rule, source);
                 if (result.IsBlocked)
                     return result;
 
@@ -263,34 +270,36 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
             }
 
             // A Convert toggle gets the same guard as a rule: an MP3 never becomes FLAC.
-            return ShouldBlockConversion(new ConversionRule { TargetFormat = (AudioFormat)Settings.TargetFormat }, trackFormat, currentBitrate, currentBitDepth);
+            return ShouldBlockConversion(new ConversionRule { TargetFormat = (AudioFormat)Settings.TargetFormat }, source);
         }
 
-        private async Task<bool> ShouldConvertTrack(TrackFile trackFile)
+        /// <summary>The file as probed when a tag, rule or Convert toggle applies to it; null when nothing does.</summary>
+        private async Task<SourceAudio?> SourceToConvert(TrackFile trackFile)
         {
             ConversionRule? artistRule = GetArtistTagRule(trackFile);
             if (artistRule != null && artistRule.TargetFormat == AudioFormat.Unknown)
             {
                 _logger.Debug("Skipping conversion due to no-conversion artist tag for {Artist}", trackFile.Artist?.Value?.Name);
-                return false;
+                return null;
             }
 
             // No rule could match, so the file isn't probed.
             if (artistRule == null && !AnyRuleSet())
-                return false;
+                return null;
 
             AudioFormat trackFormat = await GetTrackAudioFormatAsync(trackFile.Path);
             if (trackFormat == AudioFormat.Unknown)
-                return false;
+                return null;
 
             int? currentBitrate = await GetTrackBitrateAsync(trackFile.Path);
-            _logger.Trace("Probed bitrate for {Path}: {Bitrate}kbps", trackFile.Path, currentBitrate ?? 0);
+            // Before any rule is matched: a lossless Key's filter reads the bit depth.
+            int? currentBitDepth = AudioFormatHelper.IsLossyFormat(trackFormat) ? null : await GetTrackBitDepthAsync(trackFile.Path);
+            _logger.Trace("Probed {Path}: bitrate {Bitrate}kbps, bit depth {BitDepth}", trackFile.Path, currentBitrate, currentBitDepth);
 
-            if (artistRule != null)
-                return true;
-            if (MatchesAnyCustomRule(trackFormat, currentBitrate))
-                return true;
-            return IsFormatEnabledForConversion(trackFormat);
+            SourceAudio source = new(trackFormat, currentBitrate, currentBitDepth);
+            if (artistRule != null || MatchesAnyCustomRule(source) || IsFormatEnabledForConversion(trackFormat))
+                return source;
+            return null;
         }
 
         private ConversionRule? GetArtistTagRule(TrackFile trackFile)
@@ -309,19 +318,16 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
             return null;
         }
 
-        private bool MatchesAnyCustomRule(AudioFormat trackFormat, int? currentBitrate) =>
-            Settings.CustomConversion.Any(ruleEntry => RuleParser.TryParseRule(ruleEntry.Key, ruleEntry.Value, out ConversionRule rule) && IsRuleMatching(rule, trackFormat, currentBitrate));
+        private bool MatchesAnyCustomRule(SourceAudio source) =>
+            Settings.CustomConversion.Any(ruleEntry => RuleParser.TryParseRule(ruleEntry.Key, ruleEntry.Value, out ConversionRule rule) && IsRuleMatching(rule, source));
 
-        private bool IsRuleMatching(ConversionRule rule, AudioFormat trackFormat, int? currentBitrate)
+        private bool IsRuleMatching(ConversionRule rule, SourceAudio source)
         {
-            bool formatMatches = rule.MatchesFormat(trackFormat);
-            bool bitrateMatches = rule.MatchesBitrate(currentBitrate);
-            if (formatMatches && bitrateMatches)
-            {
-                _logger.Debug("Matched conversion rule {Rule}", rule);
-                return true;
-            }
-            return false;
+            if (!rule.Matches(source.Format, source.Bitrate, source.BitDepth))
+                return false;
+
+            _logger.Debug("Matched conversion rule {Rule}", rule);
+            return true;
         }
 
         private async Task<AudioFormat> GetTrackAudioFormatAsync(string trackPath)

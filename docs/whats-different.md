@@ -57,6 +57,8 @@ Store search covers Deezer, Qobuz, Tidal and Bandcamp.
 | Queue Cleaner's Blocklist Only failed the download, so it was removed and searched again | Blocklists only; the item stays queued for a manual import |
 | Queue Cleaner's Rename renamed only the first file | Renames every audio file, under the album's title |
 | FFmpeg conversion probed each imported file, even with no rule set | With no rule set, no file is probed |
+| A conversion to WAV wrote 16-bit 44.1 kHz, and to AIFF 16-bit, whatever the source | Keeps the bit depth unless the rule names one, and the sample rate |
+| A rule for `ogg` or `mp4` files never matched one | Matches Vorbis and AAC files |
 
 ## Blocklist and failures
 

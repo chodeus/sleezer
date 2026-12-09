@@ -27,6 +27,7 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="4.0.2" />
     <!-- Same version as Sleezer.csproj — SlskdItemsParser fuzzy matching. -->
     <PackageReference Include="FuzzySharp" Version="2.0.2" />
+    <PackageReference Include="Xabe.FFmpeg" Version="6.1.1" />
     <!-- NzbDroneLogger's static initializer needs this at runtime (same version
          as Lidarr.Common); without it any type that logs via NzbDroneLogger
          throws TypeInitializationException under the test host. -->
@@ -412,6 +413,21 @@
     <Compile Include="..\..\src\Sleezer\Core\Utilities\IndexerParserHelper.cs"
              LinkBase="SourceUnderTest" />
     <Compile Include="..\..\src\Sleezer\Metadata\FFmpeg\ConversionGuard.cs"
+             LinkBase="SourceUnderTest" />
+    <!-- The converter end to end: rule parsing, probing and conversion run real ffmpeg. -->
+    <Compile Include="..\..\src\Sleezer\Metadata\FFmpeg\BitrateRules.cs"
+             LinkBase="SourceUnderTest" />
+    <Compile Include="..\..\src\Sleezer\Metadata\FFmpeg\FFmpegConverter.cs"
+             LinkBase="SourceUnderTest" />
+    <Compile Include="..\..\src\Sleezer\Metadata\FFmpeg\FFmpegSettings.cs"
+             LinkBase="SourceUnderTest" />
+    <Compile Include="..\..\src\Sleezer\Core\Model\AudioMetadataHandler.cs"
+             LinkBase="SourceUnderTest" />
+    <Compile Include="..\..\src\Sleezer\Core\Records\Lyric.cs"
+             LinkBase="SourceUnderTest" />
+    <Compile Include="..\..\src\Sleezer\Core\PostProcessing\CorruptionScanner.cs"
+             LinkBase="SourceUnderTest" />
+    <Compile Include="..\..\src\Sleezer\Core\Model\FFmpegInstaller.cs"
              LinkBase="SourceUnderTest" />
     <Compile Include="..\..\src\Sleezer\Metadata\FFmpeg\SavedImports.cs"
              LinkBase="SourceUnderTest" />

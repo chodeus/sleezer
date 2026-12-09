@@ -1,0 +1,101 @@
+using System.Diagnostics;
+using NLog;
+using NzbDrone.Core.Extras.Metadata;
+using NzbDrone.Core.MediaFiles;
+using NzbDrone.Core.Music;
+using NzbDrone.Core.Tags;
+using NzbDrone.Plugin.Sleezer.Metadata.FFmpeg;
+using Xunit;
+
+namespace Sleezer.Tests;
+
+// The converter as Lidarr calls it on an import, probing and converting with real ffmpeg; skips without it, except in CI.
+public sealed class FFmpegConverterLiveTests : IDisposable
+{
+    private readonly string _dir = Directory.CreateTempSubdirectory("sleezer-convert-").FullName;
+
+    public void Dispose() => Directory.Delete(_dir, recursive: true);
+
+    [Theory]
+    [InlineData("flac:16", ".flac", 16)]
+    [InlineData("alac:16", ".m4a", 16)]
+    [InlineData("alac:24", ".m4a", 24)]
+    [InlineData("wav", ".wav", 24)]
+    [InlineData("aiff", ".aiff", 24)]
+    public void A_bit_depth_key_converts_a_24_bit_flac_with_convert_flac_off(string value, string extension, int bits)
+    {
+        CorruptionScannerContractTests.RequireFfmpeg();
+        TrackFile file = new() { Path = Tone("24.flac", "flac", "s32") };
+        Assert.Equal(24, Stream(file.Path, "bits_per_raw_sample"));
+
+        Converter("flac:24", value).TrackMetadata(new Artist(), file);
+
+        Assert.Equal(extension, Path.GetExtension(file.Path));
+        Assert.Equal(bits, Stream(file.Path, "bits_per_raw_sample"));
+        Assert.Equal(48000, Stream(file.Path, "sample_rate"));
+    }
+
+    [Fact]
+    public void A_wav_or_aiff_target_leaves_a_file_whose_bit_depth_it_cant_write()
+    {
+        CorruptionScannerContractTests.RequireFfmpeg();
+        string path = Tone("64.wav", "pcm_f64le");
+        byte[] before = File.ReadAllBytes(path);
+        TrackFile file = new() { Path = path };
+
+        Converter("wav", "aiff").TrackMetadata(new Artist(), file);
+
+        Assert.Equal(path, file.Path);
+        Assert.Equal(before, File.ReadAllBytes(path));
+    }
+
+    [Fact]
+    public void A_bit_depth_key_leaves_a_16_bit_flac_as_it_is()
+    {
+        CorruptionScannerContractTests.RequireFfmpeg();
+        string path = Tone("16.flac", "flac", "s16");
+        byte[] before = File.ReadAllBytes(path);
+        TrackFile file = new() { Path = path };
+
+        Converter("flac:24", "flac:16").TrackMetadata(new Artist(), file);
+
+        Assert.Equal(path, file.Path);
+        Assert.Equal(before, File.ReadAllBytes(path));
+    }
+
+    // Only a custom rule: the Convert toggles stay off, so the rule alone decides.
+    private static FFmpegConverter Converter(string key, string value) => new(
+        LogManager.GetLogger(nameof(FFmpegConverterLiveTests)),
+        new Lazy<ITagService>(() => throw new InvalidOperationException("the artist has no tags")),
+        new Lazy<IMediaFileService>(() => throw new InvalidOperationException("an import's file is not saved yet")))
+    {
+        Definition = new MetadataDefinition { Settings = new FFmpegSettings { CustomConversion = [new(key, value)] } }
+    };
+
+    // 48 kHz, so a conversion that resamples to 44.1 kHz shows.
+    private string Tone(string name, string codec, string? sampleFormat = null)
+    {
+        string path = Path.Combine(_dir, name);
+        string[] format = sampleFormat == null ? [] : ["-sample_fmt", sampleFormat];
+        CorruptionScannerContractTests.Ffmpeg(["-f", "lavfi", "-i", "sine=frequency=440:duration=0.5", "-ar", "48000", "-c:a", codec, .. format, path]);
+        return path;
+    }
+
+    private static int Stream(string path, string entry)
+    {
+        ProcessStartInfo psi = new()
+        {
+            FileName = "ffprobe",
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+        };
+        foreach (string arg in (string[])["-v", "error", "-select_streams", "a:0", "-show_entries", "stream=" + entry, "-of", "default=nw=1:nk=1", path])
+            psi.ArgumentList.Add(arg);
+
+        using Process proc = Process.Start(psi)!;
+        string output = proc.StandardOutput.ReadToEnd().Trim();
+        proc.WaitForExit(15_000);
+        return int.TryParse(output, out int value) ? value : throw new InvalidOperationException($"ffprobe read no {entry} from {path}: '{output}'");
+    }
+}

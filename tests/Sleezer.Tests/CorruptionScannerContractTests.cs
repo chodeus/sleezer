@@ -316,7 +316,7 @@ public class CorruptionScannerContractTests : IDisposable
         FfmpegDecodeCheck.ProblemAsync("ffmpeg", path, 60, CancellationToken.None);
 
     // GitHub sets CI=true, and ci.yml installs ffmpeg: there a missing ffmpeg fails instead of skipping.
-    private static void RequireFfmpeg()
+    internal static void RequireFfmpeg()
     {
         if (IsFfmpegAvailable())
             return;
@@ -335,7 +335,7 @@ public class CorruptionScannerContractTests : IDisposable
     private static void GenerateNoise(string outPath, string codec = "flac") =>
         Ffmpeg("-f", "lavfi", "-i", "anoisesrc=d=2:c=pink:a=0.3:seed=270", "-ac", "2", "-c:a", codec, outPath);
 
-    private static void Ffmpeg(params string[] args)
+    internal static void Ffmpeg(params string[] args)
     {
         ProcessStartInfo psi = new()
         {

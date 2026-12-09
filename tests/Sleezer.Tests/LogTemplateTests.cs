@@ -9,7 +9,7 @@ public partial class LogTemplateTests
     [Fact]
     public void No_log_template_quotes_a_value_itself()
     {
-        string src = Path.Combine(RepoRoot(), "src");
+        string src = Path.Combine(RepoPaths.Root(), "src");
         List<string> offenders = [];
         foreach (string file in Directory.EnumerateFiles(src, "*.cs", SearchOption.AllDirectories))
         {
@@ -38,14 +38,6 @@ public partial class LogTemplateTests
             .Select(call => call.Index);
 
     private static int LineOf(string text, int index) => text.AsSpan(0, index).Count('\n') + 1;
-
-    private static string RepoRoot()
-    {
-        DirectoryInfo? dir = new(AppContext.BaseDirectory);
-        while (dir != null && !File.Exists(Path.Combine(dir.FullName, "Sleezer.sln")))
-            dir = dir.Parent;
-        return dir?.FullName ?? throw new DirectoryNotFoundException("Sleezer.sln not found above " + AppContext.BaseDirectory);
-    }
 
     // The first plain string literal of a logger call, after an optional exception; $"..." renders as written.
     [GeneratedRegex("""\b\w*[Ll]og\w*\s*\.\s*(?:Trace|Debug|Info|Warn|Error|Fatal)\(\s*(?:\w+\s*,\s*)?"(?<template>(?:[^"\\\r\n]|\\.)*)\x22""")]

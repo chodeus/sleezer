@@ -51,7 +51,7 @@ namespace NzbDrone.Plugin.Sleezer.Core.Model
             { AudioFormat.Vorbis, new[] { "-codec:a libvorbis" } },
             { AudioFormat.FLAC,   new[] { "-codec:a flac", "-compression_level 8" } },
             { AudioFormat.ALAC,   new[] { "-codec:a alac" } },
-            { AudioFormat.WAV,    new[] { "-codec:a pcm_s16le", "-ar 44100" } },
+            { AudioFormat.WAV,    new[] { "-codec:a pcm_s16le" } },
             { AudioFormat.MP4,    new[] { "-codec:a aac", "-movflags +faststart", "-aac_coder twoloop" } },
             { AudioFormat.AIFF,   new[] { "-codec:a pcm_s16be" } },
             { AudioFormat.OGG,    new[] { "-codec:a libvorbis" } },
@@ -140,12 +140,12 @@ namespace NzbDrone.Plugin.Sleezer.Core.Model
         private static readonly Dictionary<AudioFormat, Func<int, string[]>> BitDepthParameters = new()
         {
             {
+                // ffmpeg writes 32-bit FLAC only in an experimental mode; s32 input comes out 24-bit.
                 AudioFormat.FLAC,
                 bitDepth => bitDepth switch
                 {
                     16 => ["-sample_fmt", "s16"],
                     24 => ["-sample_fmt", "s32", "-bits_per_raw_sample", "24"],
-                    32 => ["-sample_fmt", "s32"],
                     _ => []
                 }
             },
@@ -166,6 +166,16 @@ namespace NzbDrone.Plugin.Sleezer.Core.Model
                     16 => ["-codec:a", "pcm_s16be"],
                     24 => ["-codec:a", "pcm_s24be"],
                     32 => ["-codec:a", "pcm_s32be"],
+                    _ => []
+                }
+            },
+            {
+                // ffmpeg's ALAC encoder writes s32p as 24-bit and has no 32-bit mode.
+                AudioFormat.ALAC,
+                bitDepth => bitDepth switch
+                {
+                    16 => ["-sample_fmt", "s16p"],
+                    24 => ["-sample_fmt", "s32p"],
                     _ => []
                 }
             }
@@ -646,6 +656,13 @@ namespace NzbDrone.Plugin.Sleezer.Core.Model
         /// <param name="format">The audio format to check</param>
         /// <returns>True if the format can be used as a conversion target, false otherwise</returns>
         public static bool IsTargetFormatSupportedForEncoding(AudioFormat format) => BaseConversionParameters.ContainsKey(format);
+
+        /// <summary>Whether a conversion to <paramref name="format"/> can write <paramref name="bitDepth"/>-bit audio.</summary>
+        public static bool SupportsBitDepth(AudioFormat format, int bitDepth) =>
+            BitDepthParameters.TryGetValue(format, out Func<int, string[]>? parameters) && parameters(bitDepth).Length > 0;
+
+        /// <summary>Whether a conversion to <paramref name="format"/> writes 16-bit audio unless it is given a bit depth.</summary>
+        public static bool WritesSixteenBitByDefault(AudioFormat format) => format is AudioFormat.WAV or AudioFormat.AIFF;
 
         ///// <summary>
         ///// Checks if a given audio format supports embedded metadata tags.
