@@ -19,7 +19,7 @@ Sleezer started as a merge of the plugins listed under [Credits](../README.md#cr
 |---|---|
 | Unicode punctuation kept in the first query, and fallback queries cut the last letter off longer words | Punctuation normalised, whole words kept, and words split at apostrophes as peers index them |
 | A release whose download just failed only ranked lower | That release skips automatic searches for 1 h, then 6 h, then 24 h |
-| A folder not naming the artist only ranked lower, so another artist's song of the same name could be grabbed | It needs the release's track titles in its file names; when they only repeat the album's name, lengths within 3 s too, unless a folder or file name names one of the artist's aliases (4+ characters, whole words outside the album's title) |
+| A folder not naming the artist only ranked lower, so another artist's song of the same name could be grabbed | It needs the release's track titles in its file names; when they only repeat the album's name, lengths within 3 s too, unless a folder or file name names one of the artist's aliases (4+ characters, whole words or run together, outside the album's title) |
 | A folder could be checked by its track count only | Optional Match Release Tracks: one file per track, every matchable title in a file name, lengths within 8 s |
 | A multi-disc album whose disc folders carry names (`CD2 - Saturday`) was split into one result per disc, each too short to grab | Named disc folders of one album are one result when discs 1 to N are all there and no name carries a version (`CD1 - Instrumentals`) |
 | A folder of mixed codecs was advertised as its majority codec | A release claims a codec only when every file agrees; a mixed folder is judged codec by codec |
