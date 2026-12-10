@@ -58,10 +58,12 @@ public class PreferDigitalReleaseTests : IDisposable
         Tracks = new LazyLoaded<List<Track>>([.. titles.Select((t, i) => new Track { Title = t, AbsoluteTrackNumber = i + 1, ForeignRecordingId = $"rec-{i + 1}", Duration = 200_000 })])
     };
 
-    private static (Album Album, Artist Artist) AlbumOf(string type, params AlbumRelease[] releases)
+    private static (Album Album, Artist Artist) AlbumOf(string type, params AlbumRelease[] releases) => AlbumOf(type, true, releases);
+
+    private static (Album Album, Artist Artist) AlbumOf(string type, bool anyReleaseOk, params AlbumRelease[] releases)
     {
         Artist artist = new() { Metadata = new LazyLoaded<ArtistMetadata>(new ArtistMetadata { Name = "Artist" }) };
-        Album album = new() { Title = "Wanted Album", AlbumType = type, AnyReleaseOk = true, AlbumReleases = new LazyLoaded<List<AlbumRelease>>([.. releases]), Artist = new LazyLoaded<Artist>(artist), SecondaryTypes = [] };
+        Album album = new() { Title = "Wanted Album", AlbumType = type, AnyReleaseOk = anyReleaseOk, AlbumReleases = new LazyLoaded<List<AlbumRelease>>([.. releases]), Artist = new LazyLoaded<Artist>(artist), SecondaryTypes = [] };
         return (album, artist);
     }
 
@@ -141,10 +143,13 @@ public class PreferDigitalReleaseTests : IDisposable
         (Album album, Artist artist) = AlbumOf("Album", cd, Release("digital-release", "Digital Media", monitored: false, "Lantern Song", "Salt Road"));
         string[] paths = Files("Lantern Song", "Salt Road");
 
-        PreImportTagger.TaggingResult result = await TagFromStore(Tagger(cd, LogManager.CreateNullLogger()), album, artist);
+        (Logger logger, MemoryTarget logs) = TestLogs.Capturing("tagger");
+
+        PreImportTagger.TaggingResult result = await TagFromStore(Tagger(cd, logger), album, artist);
 
         Assert.Equal(2, result.Tagged);
         Assert.All(paths, p => Assert.Equal("digital-release", ReleaseTag(p)));
+        Assert.Contains("Info|Pre-import tag: steering \"download\" onto Digital Media release \"Wanted Album [digital-release]\" (distance 0.050); Lidarr's pick within 0.150: \"Wanted Album [cd-release] at 0.050\"", logs.Logs);
     }
 
     [Fact]
@@ -159,7 +164,7 @@ public class PreferDigitalReleaseTests : IDisposable
 
         Assert.Equal(2, result.Tagged);
         Assert.All(paths, p => Assert.Equal("cd-release", ReleaseTag(p)));
-        Assert.Contains("Info|Pre-import tag: \"download\" came from a digital source but MusicBrainz has no 2-track Digital Media release for \"Wanted Album\" — keeping Lidarr's pick", logs.Logs);
+        Assert.Contains("Info|Pre-import tag: \"download\" came from a digital source but MusicBrainz has no 2-track Digital Media release for \"Wanted Album\"; Lidarr's pick within 0.150: \"Wanted Album [cd-release] at 0.050\"", logs.Logs);
     }
 
     // No release matches as an album, so the digital fallback is held and the title pass runs: against it, not the monitored CD.
@@ -170,10 +175,13 @@ public class PreferDigitalReleaseTests : IDisposable
         (Album album, Artist artist) = AlbumOf("EP", cd, Release("digital-release", "Digital Media", monitored: false, "Lantern Song", "Salt Road"));
         string[] paths = Files("Lantern Song", "Salt Road");
 
-        PreImportTagger.TaggingResult result = await TagFromStore(Tagger(cd, LogManager.CreateNullLogger(), _ => 0.5), album, artist);
+        (Logger logger, MemoryTarget logs) = TestLogs.Capturing("tagger");
+
+        PreImportTagger.TaggingResult result = await TagFromStore(Tagger(cd, logger, _ => 0.5), album, artist);
 
         Assert.Equal(2, result.Tagged);
         Assert.All(paths, p => Assert.Equal("digital-release", ReleaseTag(p)));
+        Assert.Contains("Warn|Pre-import tag: \"download\" came from a digital source but none of the 1 Digital Media release(s) for \"Wanted Album\" mapped within 0.150; Lidarr's pick within it: \"none\"", logs.Logs);
     }
 
     [Fact]
@@ -188,7 +196,7 @@ public class PreferDigitalReleaseTests : IDisposable
 
         Assert.Equal(2, result.Tagged);
         Assert.All(paths, p => Assert.Equal("cd-release", ReleaseTag(p)));
-        Assert.Contains("Warn|Pre-import tag: \"download\" came from a digital source but none of the 1 Digital Media release(s) for \"Wanted Album\" mapped within 0.150 — keeping \"Wanted Album\"", logs.Logs);
+        Assert.Contains("Warn|Pre-import tag: \"download\" came from a digital source but none of the 1 Digital Media release(s) for \"Wanted Album\" mapped within 0.150; Lidarr's pick within it: \"Wanted Album [cd-release] at 0.050\"", logs.Logs);
     }
 
     [Fact]
@@ -218,5 +226,36 @@ public class PreferDigitalReleaseTests : IDisposable
 
         Assert.Equal(2, result.Tagged);
         Assert.All(paths, p => Assert.Equal("cd-release", ReleaseTag(p)));
+    }
+
+    [Fact]
+    public async Task A_store_download_steered_off_a_poorly_matched_CD_says_Lidarr_had_no_pick_within_the_threshold()
+    {
+        AlbumRelease cd = Release("cd-release", "CD", monitored: true, "Lantern Song", "Salt Road");
+        (Album album, Artist artist) = AlbumOf("Album", cd, Release("digital-release", "Digital Media", monitored: false, "Lantern Song", "Salt Road"));
+        string[] paths = Files("Lantern Song", "Salt Road");
+        (Logger logger, MemoryTarget logs) = TestLogs.Capturing("tagger");
+
+        PreImportTagger.TaggingResult result = await TagFromStore(Tagger(cd, logger, r => r == cd ? 0.5 : 0.05), album, artist);
+
+        Assert.Equal(2, result.Tagged);
+        Assert.All(paths, p => Assert.Equal("digital-release", ReleaseTag(p)));
+        Assert.Contains("Info|Pre-import tag: steering \"download\" onto Digital Media release \"Wanted Album [digital-release]\" (distance 0.050); Lidarr's pick within 0.150: \"none\"", logs.Logs);
+    }
+
+    // Any Release OK off: Lidarr imports only the pinned release, so a store download stays on it.
+    [Fact]
+    public async Task A_store_download_of_a_pinned_release_is_not_steered_onto_the_digital_release()
+    {
+        AlbumRelease cd = Release("cd-release", "CD", monitored: true, "Lantern Song", "Salt Road");
+        (Album album, Artist artist) = AlbumOf("Album", false, cd, Release("digital-release", "Digital Media", monitored: false, "Lantern Song", "Salt Road"));
+        string[] paths = Files("Lantern Song", "Salt Road");
+        List<string> identified = [];
+
+        PreImportTagger.TaggingResult result = await TagFromStore(Tagger(cd, LogManager.CreateNullLogger(), identified: identified), album, artist);
+
+        Assert.Equal(2, result.Tagged);
+        Assert.All(paths, p => Assert.Equal("cd-release", ReleaseTag(p)));
+        Assert.Equal(["cd-release"], identified);
     }
 }
