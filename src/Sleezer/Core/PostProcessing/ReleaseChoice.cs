@@ -177,7 +177,7 @@ internal sealed class ReleaseChoice
         {
             // Actionable: a digital download with no digital release of its length is an
             // album that wants a Harmony import into MusicBrainz.
-            _logger.Info("Pre-import tag: {SourceId} came from a digital source but MusicBrainz has no {TrackCount}-track Digital Media release for {Album} — keeping Lidarr's pick",
+            _logger.Info("Pre-import tag: {SourceId} came from a digital source but MusicBrainz has no {TrackCount}-track Digital Media release for {Album}",
                 _sourceId, _localTracks.Count, _album.Title);
             return (releases, null);
         }
@@ -205,8 +205,16 @@ internal sealed class ReleaseChoice
             return (attempt, candidate);
         }
 
+        // Without a pick of Lidarr's within confidence, the fallback decides what is kept.
+        if (winner == null)
+        {
+            _logger.Warn("Pre-import tag: {SourceId} came from a digital source but none of the {Count} Digital Media release(s) for {Album} mapped within {Threshold:F3}",
+                _sourceId, digital.Count, _album.Title, _confidenceThreshold);
+            return (releases, null);
+        }
+
         _logger.Warn("Pre-import tag: {SourceId} came from a digital source but none of the {Count} Digital Media release(s) for {Album} mapped within {Threshold:F3} — keeping {Kept}",
-            _sourceId, digital.Count, _album.Title, _confidenceThreshold, winner?.AlbumRelease?.Title ?? "<unknown>");
+            _sourceId, digital.Count, _album.Title, _confidenceThreshold, winner.AlbumRelease?.Title ?? "<unknown>");
         return (releases, null);
     }
 
