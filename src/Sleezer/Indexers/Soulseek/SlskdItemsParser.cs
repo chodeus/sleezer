@@ -691,9 +691,11 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
             if (string.IsNullOrEmpty(artistNorm))
                 return false;
 
-            string rest = $" {NormalizeString(rawName)} ".Replace($" {titleNorm} ", " ", StringComparison.Ordinal).Trim();
-            return IsFuzzyArtistMatch(rest, artistNorm, strictnessOffset);
+            return IsFuzzyArtistMatch(WithoutTitle(rawName, titleNorm), artistNorm, strictnessOffset);
         }
+
+        private static string WithoutTitle(string rawName, string titleNorm) =>
+            $" {NormalizeString(rawName)} ".Replace($" {titleNorm} ", " ", StringComparison.Ordinal).Trim();
 
         /// <summary>The unclaimed file a wanted title stands alone in, preferring one whose name ends with it; -1 when none.</summary>
         private static int PickTitleFile(

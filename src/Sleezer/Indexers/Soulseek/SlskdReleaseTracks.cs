@@ -72,9 +72,7 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
 
         /// <summary>The release's known track lengths in whole seconds, ascending.</summary>
         internal static List<int> ReleaseSeconds(IEnumerable<int> trackDurationsMs) =>
-            [.. trackDurationsMs.Where(ms => ms > 0).Select(Seconds).Order()];
-
-        private static int Seconds(int ms) => (int)Math.Round(ms / 1000.0);
+            [.. trackDurationsMs.Where(ms => ms > 0).Select(ms => (int)Math.Round(ms / 1000.0)).Order()];
 
         /// <summary>The lengths the peer reports for the files, ascending.</summary>
         internal static List<int> FileSeconds(IEnumerable<SlskdFileData> files) =>
@@ -91,7 +89,7 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
                     return "a file has no length";
                 if (track >= durationsMs.Count || durationsMs[track] <= 0)
                     return "a track's length is unknown";
-                if (Math.Abs(file.Length.Value - Seconds(durationsMs[track])) > toleranceSeconds)
+                if (Math.Abs(file.Length.Value - (durationsMs[track] / 1000.0)) > toleranceSeconds)
                     return $"lengths not within {toleranceSeconds}s";
             }
 

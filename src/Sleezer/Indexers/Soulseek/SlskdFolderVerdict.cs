@@ -72,7 +72,7 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
             judgement.ArtistMatch = IsFuzzyArtistMatch(dirNameNorm, searchArtistNorm, strictnessOffset);
 
             AddNameReasons(judgement, albumSearched, isVolumeSearch);
-            bool titlesCarryIt = ApplyTitleEvidence(judgement, evidence, searchArtistNorm, searchData, () => AliasNamed(directoryKey, evidence.Files, searchData.Album, searchData.Aliases, strictnessOffset));
+            bool titlesCarryIt = ApplyTitleEvidence(judgement, evidence, searchArtistNorm, searchData, () => AliasNamed(directoryKey, evidence.Files, searchData.Album, searchData.Aliases));
             judgement.Matched = NamesMeetSearch(judgement, searchArtistNorm, albumSearched, titlesCarryIt);
             JudgeCombinedName(judgement, dirNameNorm, searchData, strictnessOffset);
         }
@@ -130,13 +130,14 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
             return true;
         }
 
-        // The artist under another of its names ("Salt Road" for Moonward) in the folder or a file name, the album's title taken out first:
-        // an alias inside it ("Harbour" in "Glass Harbour") names nobody, where one in its brackets ("(Salt Road Remix)") credits the artist.
-        private static bool AliasNamed(string directoryKey, List<SlskdFileData> files, string? album, IEnumerable<string>? aliases, int strictnessOffset)
+        // The artist under another of its names ("Salt Road" for Moonward), as whole words of the folder or a file name without the album's title:
+        // not "Water" inside "Tidewater" nor "Harbour" inside "Glass Harbour", where one in its brackets ("(Salt Road Remix)") credits the artist.
+        private static bool AliasNamed(string directoryKey, List<SlskdFileData> files, string? album, IEnumerable<string>? aliases)
         {
             string titleNorm = string.Join(' ', SlskdTitleMatch.TitleWords(album ?? "").Head);
-            List<string> names = [directoryKey, .. files.Select(NameWithoutNumber)];
-            return aliases?.Select(NormalizeString).Any(alias => names.Any(name => NamesArtistBesideTitle(name, titleNorm, alias, strictnessOffset))) == true;
+            List<string> names = [WithoutTitle(directoryKey, titleNorm), .. files.Select(f => WithoutTitle(NameWithoutNumber(f), titleNorm))];
+            return aliases?.Select(NormalizeString).Where(alias => alias.Length > 0)
+                .Any(alias => names.Any(name => ContainsWords(name, alias) || ContainsJoined(name, alias))) == true;
         }
 
         private static bool NamesMeetSearch(FolderJudgement judgement, string searchArtistNorm, string searchAlbumNorm, bool titlesCarryIt) =>
