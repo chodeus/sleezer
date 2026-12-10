@@ -142,8 +142,8 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.Proxy.MetadataProvider.Lastfm
                 ],
                 Genres = lastfmArtist.Tags?.Tag?.Select(t => t.Name).ToList() ?? [],
                 Members = [],
-                Aliases = lastfmArtist.Similar?.Artists?.Where(a => !string.IsNullOrEmpty(a.Name))
-                    .Select(a => a.Name).Take(5).ToList() ?? [],
+                // Last.fm gives no aliases; its similar artists are other artists, which searches and checks would take for this one.
+                Aliases = [],
                 Status = ArtistStatusType.Continuing,
                 Type = string.Empty
             };

@@ -180,6 +180,14 @@
              LinkBase="SourceUnderTest" />
     <Compile Include="..\..\src\Sleezer\Metadata\Proxy\MetadataProvider\AlbumMapper.cs"
              LinkBase="SourceUnderTest" />
+    <Compile Include="..\..\src\Sleezer\Metadata\Proxy\MetadataProvider\Lastfm\LastfmMappingHelper.cs"
+             LinkBase="SourceUnderTest" />
+    <Compile Include="..\..\src\Sleezer\Metadata\Proxy\MetadataProvider\Lastfm\LastfmRecords.cs"
+             LinkBase="SourceUnderTest" />
+    <Compile Include="..\..\src\Sleezer\Metadata\Proxy\MetadataProvider\Lastfm\LastfmRecordConverter.cs"
+             LinkBase="SourceUnderTest" />
+    <Compile Include="..\..\src\Sleezer\Core\Records\MappingAgent.cs"
+             LinkBase="SourceUnderTest" />
     <Compile Include="..\..\src\Sleezer\Core\Utilities\FfmpegPaths.cs"
              LinkBase="SourceUnderTest" />
     <Compile Include="..\..\src\Sleezer\ImportLists\ListenBrainz\ListenBrainzRecords.cs"
