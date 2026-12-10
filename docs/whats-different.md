@@ -19,7 +19,7 @@ Sleezer started as a merge of the plugins listed under [Credits](../README.md#cr
 |---|---|
 | Unicode punctuation kept in the first query, and fallback queries cut the last letter off longer words | Punctuation normalised, whole words kept, and words split at apostrophes as peers index them |
 | A release whose download just failed only ranked lower | That release skips automatic searches for 1 h, then 6 h, then 24 h |
-| A folder not naming the artist only ranked lower, so another artist's song of the same name could be grabbed | It needs the release's track titles in its file names; when they only repeat the album's name, the matched files' lengths within 3 s too, unless a folder or one of those file names names one of the artist's aliases (4+ characters, whole words or run together, outside the album's and the track's title) |
+| A folder not naming the artist only ranked lower, so another artist's song of the same name could be grabbed | It needs the release's track titles in its file names; when they only repeat the album's name, the matched files' lengths within 3 s too, unless a folder or one of those file names names one of the artist's aliases (4+ characters, whole words or run together, outside the album's and the tracks' titles, or in a title's brackets as a credit) |
 | A folder could be checked by its track count only | Optional Match Release Tracks: one file per track, every matchable title in a file name, lengths within 8 s |
 | A multi-disc album whose disc folders carry names (`CD2 - Saturday`) was split into one result per disc, each too short to grab | Named disc folders of one album are one result when discs 1 to N are all there and no name carries a version (`CD1 - Instrumentals`) |
 | A folder of mixed codecs was advertised as its majority codec | A release claims a codec only when every file agrees; a mixed folder is judged codec by codec |
@@ -82,5 +82,5 @@ Store search covers Deezer, Qobuz, Tidal and Bandcamp.
 | Search Sniper's Cutoff Not Met ignored custom format scores | Counts them |
 | The Deezer plugin had no account health check | A warning when a Deezer or Qobuz account can no longer stream |
 | Deezer and Tidal plugins built for .NET 8 only | A `net10.0` build for Lidarr 4.0 as well |
-| An artist from Last.fm took its similar artists as aliases | No aliases from Last.fm, so searches and checks don't take another artist for it |
+| An artist from Last.fm took its similar artists as aliases | No aliases from Last.fm, so searches and checks don't take another artist for it (one added before v1.40.6 keeps them until a refresh replaces its details) |
 | Credentials could end up in logs | Deezer ARL and Tidal/Qobuz tokens masked, so logs are safe to share |

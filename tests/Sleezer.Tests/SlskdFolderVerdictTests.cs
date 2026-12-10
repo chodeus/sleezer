@@ -500,6 +500,17 @@ public class SlskdFolderVerdictTests
             Assert.Contains("one track title, neither artist nor album named", v.Reasons);
     }
 
+    // The album's title inside the track's ("Glass Harbour" in "Glass Harbour Lights") still takes out every word of both.
+    [Fact]
+    public void a_track_title_holding_the_album_title_leaves_no_title_word_for_aliases()
+    {
+        SlskdFolderVerdict v = JudgeLengths(@"Music\Unsorted\Other", [("01 Other - Glass Harbour Lights.flac", 200)],
+            GlassHarbourSingle(("Glass Harbour Lights", 200_000)) with { Aliases = ["Lights"] });
+
+        Assert.False(v.Matched);
+        Assert.Contains("one track title, neither artist nor album named", v.Reasons);
+    }
+
     // A remix credit in the album's brackets names the artist under its alias: the length isn't needed.
     [Fact]
     public void an_alias_credited_in_the_album_brackets_names_the_artist()

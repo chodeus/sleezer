@@ -694,13 +694,21 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
             return IsFuzzyArtistMatch(WithoutTitle(rawName, titleNorm), artistNorm, strictnessOffset);
         }
 
-        private static string WithoutTitle(string rawName, string titleNorm)
+        private static string WithoutTitle(string rawName, params string[] titlesNorm)
         {
-            string name = $" {NormalizeString(rawName)} ", title = $" {titleNorm} ";
-            // Each match takes the space the next one starts with: "Glass Harbour Glass Harbour" needs a second pass.
-            while (name.Contains(title, StringComparison.Ordinal))
-                name = name.Replace(title, " ", StringComparison.Ordinal);
-            return name.Trim();
+            string[] words = NormalizeString(rawName).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            bool[] drop = new bool[words.Length];
+            // Every title is found in the name as it came, so one inside another ("Sun" in "Sun Light") still leaves no word of either.
+            foreach (string[] title in titlesNorm.Select(t => t.Split(' ', StringSplitOptions.RemoveEmptyEntries)).Where(t => t.Length > 0))
+            {
+                for (int i = 0; i + title.Length <= words.Length; i++)
+                {
+                    if (words.AsSpan(i, title.Length).SequenceEqual(title))
+                        drop.AsSpan(i, title.Length).Fill(true);
+                }
+            }
+
+            return string.Join(' ', words.Where((_, i) => !drop[i]));
         }
 
         /// <summary>The unclaimed file a wanted title stands alone in, preferring one whose name ends with it; -1 when none.</summary>
