@@ -1,3 +1,4 @@
+using System.Globalization;
 using NLog;
 using NzbDrone.Core.MediaFiles.TrackImport;
 using NzbDrone.Core.MediaFiles.TrackImport.Identification;
@@ -7,7 +8,7 @@ using NzbDrone.Core.Parser.Model;
 namespace NzbDrone.Plugin.Sleezer.Core.PostProcessing;
 
 /// <summary>Picks the release of the album that one download is tagged as.</summary>
-// Lidarr's pick, a digital release, the monitored fallback, or Lidarr's pick again once the files carry fingerprints.
+// The caller's or pinned release, Lidarr's pick, a digital release, a fallback release, or Lidarr's pick again once the files carry fingerprints.
 internal sealed class ReleaseChoice
 {
     // Bounded so an album with many same-length digital pressings (regional editions)
@@ -47,7 +48,7 @@ internal sealed class ReleaseChoice
         _sourceId = sourceId;
     }
 
-    /// <summary>The release the download is held to; null while it is Lidarr's pick.</summary>
+    /// <summary>The release identification was held to, if any: the caller's or pinned one, a digital release or the fallback.</summary>
     public AlbumRelease? Chosen { get; private set; }
 
     /// <summary>The release the title fallback matches against.</summary>
@@ -159,7 +160,7 @@ internal sealed class ReleaseChoice
     private (List<LocalAlbumRelease> Releases, AlbumRelease? Chosen) PreferDigitalRelease(List<LocalAlbumRelease> releases)
     {
         LocalAlbumRelease? winner = releases.FirstOrDefault(r => Confidence(r) <= _confidenceThreshold && r.TrackMapping != null);
-        string kept = winner == null ? "none" : winner.AlbumRelease?.Title ?? "<unknown>";
+        string kept = winner == null ? "none" : $"{Named(winner.AlbumRelease)} at {Confidence(winner).ToString("F3", CultureInfo.InvariantCulture)}";
 
         IReadOnlyList<AlbumRelease> digital = DigitalReleaseSelector.Rank(_album.AlbumReleases?.Value, _localTracks.Count);
         if (digital.Count == 0)
@@ -183,13 +184,13 @@ internal sealed class ReleaseChoice
             if (matched == null)
             {
                 _logger.Debug("Pre-import tag: digital release {Digital} ({DigitalTracks} tracks) missed {Threshold:F3} for {SourceId}",
-                    candidate.Title, candidate.TrackCount, _confidenceThreshold, _sourceId);
+                    Named(candidate), candidate.TrackCount, _confidenceThreshold, _sourceId);
                 continue;
             }
 
-            // Both distances logged so a swap can be traced back to the ranking.
-            _logger.Info("Pre-import tag: steering {SourceId} onto Digital Media release {Digital} (distance {DigitalDistance:F3}) instead of {Kept} (distance {KeptDistance:F3})",
-                _sourceId, candidate.Title, Confidence(matched), winner?.AlbumRelease?.Title ?? "<unknown>", winner is null ? 1.0 : Confidence(winner));
+            // Logged with Lidarr's pick, so a swap can be traced back to the ranking.
+            _logger.Info("Pre-import tag: steering {SourceId} onto Digital Media release {Digital} (distance {DigitalDistance:F3}); Lidarr's pick within {Threshold:F3}: {Kept}",
+                _sourceId, Named(candidate), Confidence(matched), _confidenceThreshold, kept);
             return (attempt, candidate);
         }
 
@@ -199,4 +200,7 @@ internal sealed class ReleaseChoice
     }
 
     private static double Confidence(LocalAlbumRelease release) => release.Distance?.NormalizedDistance() ?? 1.0;
+
+    // Pressings share the album's title: the MusicBrainz id tells them apart.
+    private static string Named(AlbumRelease? release) => release == null ? "<unknown>" : $"{release.Title} [{release.ForeignReleaseId}]";
 }
