@@ -24,7 +24,7 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
             // Validate custom conversion rules
             RuleFor(x => x.CustomConversion)
                 .Must(customConversions => customConversions?.All(IsValidConversionRule) != false)
-                .WithMessage((_, rules) => $"The rule '{FirstRule(rules, rule => !IsValidConversionRule(rule))}' can't be saved: each rule needs a Key such as flac or flac:24 and a Value such as mp3:320 or flac:16.");
+                .WithMessage((_, rules) => $"The rule '{FirstRule(rules, rule => !IsValidConversionRule(rule))}' can't be saved: each rule needs a Key such as flac, flac:24 or flac:24:>48000 and a Value such as mp3:320, flac:16 or flac:16:44100 (only a lossless target takes a sample rate, one of {string.Join(", ", RuleParser.StandardSampleRates)}).");
 
             RuleFor(x => x.CustomConversion)
                 .Must(customConversions => customConversions?.All(IsValidLossyConversion) != false)
@@ -128,7 +128,7 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
         public int TargetFormat { get; set; } = (int)TargetAudioFormat.Opus;
 
         // Never null: an API save can send null, and the converter reads this on every import.
-        [FieldDefinition(9, Label = "Custom Conversion Rules", Type = FieldType.KeyValueList, Section = MetadataSectionType.Metadata, HelpText = "Rules such as 'flac -> mp3:320:cbr' or 'flac:24 -> flac:16'. Upsampling is blocked, including when the source's bitrate or bit depth can't be read.")]
+        [FieldDefinition(9, Label = "Custom Conversion Rules", Type = FieldType.KeyValueList, Section = MetadataSectionType.Metadata, HelpText = "Examples: 'flac -> mp3:320:cbr', 'flac:24:>48000 -> flac:16:44100'. Upsampling is blocked, including when the source's bitrate, bit depth or sample rate can't be read.")]
         public IEnumerable<KeyValuePair<string, string>> CustomConversion
         {
             get => _customConversion;

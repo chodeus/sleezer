@@ -46,7 +46,7 @@ Sleezer builds on Tubifarry and TrevTV's Deezer and Tidal plugins, and adds:
 
 * Queue Cleaner removes through the download client, keeps Blocklist Only items queued, and renames every file.
 * FFmpeg from Sleezer's own builds, SHA-256 checked and updated daily.
-* FFmpeg conversion to WAV or AIFF keeps the bit depth and sample rate, and a lossy target with no bitrate takes a lower lossy source's bitrate instead of its default.
+* FFmpeg conversion to WAV or AIFF keeps the bit depth and sample rate unless the rule names lower ones, and a lossy target with no bitrate takes a lower lossy source's bitrate instead of its default.
 * FFmpeg rules for `ogg` and `mp4` files match them, Opus files' bitrates are read, and an OGG target takes a bitrate and `:cbr`.
 * FFmpeg reads the codec inside `.ogg` and `.mp4` files, so FLAC or ALAC in them counts as lossless.
 * Search Sniper counts custom format score in Cutoff Not Met.
@@ -290,7 +290,7 @@ For lossy targets you may specify a bitrate in kbps, rounded to the nearest stan
 
 Without a bitrate, a lossy target uses the default. A lossy source below the default is converted at its own bitrate, and one whose bitrate can't be read, or is below the target's minimum, is left as it is.
 
-Encoding is VBR by default; append `:cbr` to force constant bitrate. Lossless targets take an optional **bit depth** instead of a bitrate: `16` or `24` for FLAC and ALAC, `16`, `24` or `32` for WAV and AIFF. Without one, the file keeps its bit depth where the target can write it: FLAC and ALAC write only 16 or 24-bit, so a file of another depth comes out as one of those. A WAV or AIFF target leaves a file as it is when it can't keep its bit depth: 8-bit, 64-bit float, or unreadable. A lossless target keeps the sample rate. A file that takes ffprobe over 60 seconds to read is left as it is.
+Encoding is VBR by default; append `:cbr` to force constant bitrate. Lossless targets take an optional **bit depth** instead of a bitrate: `16` or `24` for FLAC and ALAC, `16`, `24` or `32` for WAV and AIFF. Without one, the file keeps its bit depth where the target can write it: FLAC and ALAC write only 16 or 24-bit, so a file of another depth comes out as one of those. A WAV or AIFF target leaves a file as it is when it can't keep its bit depth: 8-bit, 64-bit float, or unreadable. A lossless target keeps the sample rate unless the rule names a lower one. A file that already has a lossless rule's format, bit depth and sample rate is left as it is. A file that takes ffprobe over 60 seconds to read is left as it is.
 
 #### Custom Conversion Rules
 
@@ -302,16 +302,19 @@ A two-column list. The **Key** is the file you want to match; the **Value** is w
 | `all` | `alac` | every lossless file → ALAC; lossy files are left as they are |
 | `aac>=256` | `mp3:256` | AAC at 256k or higher → 256k MP3 |
 | `flac:24` | `flac:16` | 24-bit FLAC → 16-bit FLAC |
+| `flac:24:>48000` | `flac:16:44100` | 24-bit or above-48 kHz FLAC → 16-bit 44.1 kHz FLAC |
 | `lossy` | `opus:192:cbr` | any lossy file at 192k or higher → 192k CBR Opus |
 
 **What you can put in the Key:**
 * A format — `flac`, `mp3`, `aac`, `wav`, … — or a group: `all`, `lossy`, `lossless`. `ogg` matches Vorbis files, and `mp4` and `m4a` match AAC. An `.ogg`, `.m4a` or `.mp4` file counts as the codec inside it, so FLAC in Ogg is `flac`, and one whose codec can't be identified is left as it is.
-* Optionally, a filter on a single format: the bitrate of a lossy one (`mp3>=256`, `aac<128`, `opus=192`) or the bit depth of a lossless one (`flac:24`, `flac>16`, `wav<=16`). Operators: `:` (the same as `=`), `=  !=  <  <=  >  >=`. Groups (`all`/`lossy`/`lossless`) can't take a filter.
+* Optionally, a filter on a single format: the bitrate of a lossy one (`mp3>=256`, `aac<128`, `opus=192`) or the bit depth of a lossless one (`flac:24`, `flac>16`, `wav<=16`). A value of 8000 or more filters on the sample rate instead, for either kind (`flac:>48000`, `mp3:44100`). Operators: `:` (the same as `=`), `=  !=  <  <=  >  >=`. Groups (`all`/`lossy`/`lossless`) can't take a filter.
+* Several filters, each after a `:`, match a file when any one of them does: `flac:24:>48000` is a 24-bit FLAC or one above 48 kHz.
 
 **What you can put in the Value:**
 * A target format, optionally followed by a quality:
   * lossy target → bitrate in kbps: `mp3:320`, `opus:192`
   * lossless target → bit depth (`16`/`24`, WAV and AIFF also `32`): `flac:24`
+  * lossless target → a sample rate, after the bit depth or alone: `flac:16:44100`, `flac:44100`. One of 44100, 48000, 88200, 96000, 176400 or 192000. A file below it keeps its own, so a 44.1 kHz file is never raised to 48 kHz. A file whose sample rate can't be read is left as it is.
 * Add `:cbr` to a lossy target to force constant bitrate: `opus:192:cbr`.
 
 **No-upscaling rules.** Sleezer skips any rule that would fake quality the source doesn't have. There are three separate checks:
@@ -331,7 +334,7 @@ The bitrate check **only** compares a lossy source against a lossy target. A los
 Add a Lidarr **Tag** to an artist to override the rules above for everything by that artist:
 
 * `opus-192`, `flac`, `mp3-320` — format with an optional `-bitrate`.
-* `no-conversion` — disable conversion for that artist entirely.
+* `no-conversion` — disable conversion for that artist entirely, whatever other tags it has.
 
 Artist tags take precedence over Custom Conversion Rules.
 

@@ -24,6 +24,30 @@ public class ConversionRuleTargetTests
     }
 
     [Theory]
+    [InlineData("flac:16:44100", 16, 44100)]
+    [InlineData("flac:44100", null, 44100)]
+    [InlineData("alac:24:96000", 24, 96000)]
+    [InlineData("wav:192000", null, 192000)]
+    public void A_lossless_value_takes_a_standard_sample_rate(string value, int? bitDepth, int sampleRate)
+    {
+        Assert.True(RuleParser.TryParseRule("flac", value, out ConversionRule rule));
+        Assert.Equal(bitDepth, rule.TargetBitDepth);
+        Assert.Equal(sampleRate, rule.TargetSampleRate);
+    }
+
+    [Theory]
+    [InlineData("flac:16:44000")]
+    [InlineData("flac:44100:16")]
+    [InlineData("flac:44100:48000")]
+    [InlineData("mp3:320:44100")]
+    [InlineData("opus:48000")]
+    public void A_sample_rate_outside_the_list_twice_or_on_a_lossy_target_is_refused(string value)
+    {
+        ValidationFailure error = Assert.Single(Errors("flac", value));
+        Assert.Contains("44100, 48000, 88200, 96000, 176400, 192000", error.ErrorMessage);
+    }
+
+    [Theory]
     [InlineData("ogg:192", AudioFormat.OGG, false)]
     [InlineData("vorbis:192", AudioFormat.Vorbis, false)]
     [InlineData("ogg:192:cbr", AudioFormat.OGG, true)]
