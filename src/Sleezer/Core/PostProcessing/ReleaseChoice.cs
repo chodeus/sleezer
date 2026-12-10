@@ -158,17 +158,19 @@ internal sealed class ReleaseChoice
     /// <summary>Re-identifies against digital releases, keeping the first within confidence.</summary>
     private (List<LocalAlbumRelease> Releases, AlbumRelease? Chosen) PreferDigitalRelease(List<LocalAlbumRelease> releases)
     {
+        LocalAlbumRelease? winner = releases.FirstOrDefault(r => Confidence(r) <= _confidenceThreshold && r.TrackMapping != null);
+        string kept = winner == null ? "none" : winner.AlbumRelease?.Title ?? "<unknown>";
+
         IReadOnlyList<AlbumRelease> digital = DigitalReleaseSelector.Rank(_album.AlbumReleases?.Value, _localTracks.Count);
         if (digital.Count == 0)
         {
             // Actionable: a digital download with no digital release of its length is an
             // album that wants a Harmony import into MusicBrainz.
-            _logger.Info("Pre-import tag: {SourceId} came from a digital source but MusicBrainz has no {TrackCount}-track Digital Media release for {Album}",
-                _sourceId, _localTracks.Count, _album.Title);
+            _logger.Info("Pre-import tag: {SourceId} came from a digital source but MusicBrainz has no {TrackCount}-track Digital Media release for {Album}; Lidarr's pick within {Threshold:F3}: {Kept}",
+                _sourceId, _localTracks.Count, _album.Title, _confidenceThreshold, kept);
             return (releases, null);
         }
 
-        LocalAlbumRelease? winner = releases.FirstOrDefault(r => Confidence(r) <= _confidenceThreshold && r.TrackMapping != null);
         if (DigitalReleaseSelector.IsDigital(winner?.AlbumRelease))
             return (releases, null);
 
@@ -191,16 +193,8 @@ internal sealed class ReleaseChoice
             return (attempt, candidate);
         }
 
-        // Without a pick of Lidarr's within confidence, the fallback decides what is kept.
-        if (winner == null)
-        {
-            _logger.Warn("Pre-import tag: {SourceId} came from a digital source but none of the {Count} Digital Media release(s) for {Album} mapped within {Threshold:F3}",
-                _sourceId, digital.Count, _album.Title, _confidenceThreshold);
-            return (releases, null);
-        }
-
-        _logger.Warn("Pre-import tag: {SourceId} came from a digital source but none of the {Count} Digital Media release(s) for {Album} mapped within {Threshold:F3} — keeping {Kept}",
-            _sourceId, digital.Count, _album.Title, _confidenceThreshold, winner.AlbumRelease?.Title ?? "<unknown>");
+        _logger.Warn("Pre-import tag: {SourceId} came from a digital source but none of the {Count} Digital Media release(s) for {Album} mapped within {Threshold:F3}; Lidarr's pick within it: {Kept}",
+            _sourceId, digital.Count, _album.Title, _confidenceThreshold, kept);
         return (releases, null);
     }
 

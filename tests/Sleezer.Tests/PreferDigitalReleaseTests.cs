@@ -159,7 +159,7 @@ public class PreferDigitalReleaseTests : IDisposable
 
         Assert.Equal(2, result.Tagged);
         Assert.All(paths, p => Assert.Equal("cd-release", ReleaseTag(p)));
-        Assert.Contains("Info|Pre-import tag: \"download\" came from a digital source but MusicBrainz has no 2-track Digital Media release for \"Wanted Album\"", logs.Logs);
+        Assert.Contains("Info|Pre-import tag: \"download\" came from a digital source but MusicBrainz has no 2-track Digital Media release for \"Wanted Album\"; Lidarr's pick within 0.150: \"Wanted Album\"", logs.Logs);
     }
 
     // No release matches as an album, so the digital fallback is held and the title pass runs: against it, not the monitored CD.
@@ -176,7 +176,7 @@ public class PreferDigitalReleaseTests : IDisposable
 
         Assert.Equal(2, result.Tagged);
         Assert.All(paths, p => Assert.Equal("digital-release", ReleaseTag(p)));
-        Assert.Contains("Warn|Pre-import tag: \"download\" came from a digital source but none of the 1 Digital Media release(s) for \"Wanted Album\" mapped within 0.150", logs.Logs);
+        Assert.Contains("Warn|Pre-import tag: \"download\" came from a digital source but none of the 1 Digital Media release(s) for \"Wanted Album\" mapped within 0.150; Lidarr's pick within it: \"none\"", logs.Logs);
     }
 
     [Fact]
@@ -191,7 +191,7 @@ public class PreferDigitalReleaseTests : IDisposable
 
         Assert.Equal(2, result.Tagged);
         Assert.All(paths, p => Assert.Equal("cd-release", ReleaseTag(p)));
-        Assert.Contains("Warn|Pre-import tag: \"download\" came from a digital source but none of the 1 Digital Media release(s) for \"Wanted Album\" mapped within 0.150 — keeping \"Wanted Album\"", logs.Logs);
+        Assert.Contains("Warn|Pre-import tag: \"download\" came from a digital source but none of the 1 Digital Media release(s) for \"Wanted Album\" mapped within 0.150; Lidarr's pick within it: \"Wanted Album\"", logs.Logs);
     }
 
     [Fact]
