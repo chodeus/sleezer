@@ -134,7 +134,7 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
         // not "Water" in "Tidewater", "Harbour" in "Glass Harbour" nor "Lantern" in "Lantern Song", where one in brackets ("(Salt Road Remix)") credits the artist.
         private static bool AliasNamed(string directoryKey, List<(SlskdFileData File, int Track)> matches, List<string>? tracks, string? album, IEnumerable<string>? aliases)
         {
-            string[] heads = [HeadWords(album), .. matches.Select(m => HeadWords(tracks?.ElementAtOrDefault(m.Track)))];
+            string[] heads = [HeadWords(album), .. (tracks ?? []).Select(HeadWords)];
             List<string> names = [WithoutTitle(directoryKey, heads), .. matches.Select(m => WithoutTitle(NameWithoutNumber(m.File), heads))];
             return aliases?.Select(NormalizeString).Where(alias => alias.Length > 0)
                 .Any(alias => names.Any(name => ContainsWords(name, alias) || ContainsJoined(name, alias))) == true;

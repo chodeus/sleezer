@@ -500,6 +500,17 @@ public class SlskdFolderVerdictTests
             Assert.Contains("one track title, neither artist nor album named", v.Reasons);
     }
 
+    // Another track's title is a title too, even with no file of its own: "Salt Road" the track names no one.
+    [Fact]
+    public void an_alias_that_is_another_tracks_title_does_not_name_the_artist()
+    {
+        SlskdFolderVerdict v = JudgeLengths(@"Music\Unsorted\Salt Road - Glass Harbour", [("01 Glass Harbour.flac", null)],
+            GlassHarbourSingle(("Glass Harbour", 293_000), ("Salt Road", 200_000)) with { Aliases = ["Salt Road"] });
+
+        Assert.False(v.Matched);
+        Assert.Contains("artist named nowhere and titles only repeat the album's name: a file has no length", v.Reasons);
+    }
+
     // The album's title inside the track's ("Glass Harbour" in "Glass Harbour Lights") still takes out every word of both.
     [Fact]
     public void a_track_title_holding_the_album_title_leaves_no_title_word_for_aliases()
