@@ -72,7 +72,7 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
             judgement.ArtistMatch = IsFuzzyArtistMatch(dirNameNorm, searchArtistNorm, strictnessOffset);
 
             AddNameReasons(judgement, albumSearched, isVolumeSearch);
-            bool titlesCarryIt = ApplyTitleEvidence(judgement, evidence, searchArtistNorm, searchData, () => AliasNamed(directoryKey, evidence.Files, searchData.Album, searchData.Aliases));
+            bool titlesCarryIt = ApplyTitleEvidence(judgement, evidence, searchArtistNorm, searchData, () => AliasNamed(directoryKey, evidence.Matches, searchData.Tracks, searchData.Album, searchData.Aliases));
             judgement.Matched = NamesMeetSearch(judgement, searchArtistNorm, albumSearched, titlesCarryIt);
             JudgeCombinedName(judgement, dirNameNorm, searchData, strictnessOffset);
         }
@@ -130,15 +130,18 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
             return true;
         }
 
-        // The artist under another of its names ("Salt Road" for Moonward), as whole words of the folder or a file name without the album's title:
-        // not "Water" inside "Tidewater" nor "Harbour" inside "Glass Harbour", where one in its brackets ("(Salt Road Remix)") credits the artist.
-        private static bool AliasNamed(string directoryKey, List<SlskdFileData> files, string? album, IEnumerable<string>? aliases)
+        // The artist under another of its names ("Salt Road" for Moonward), as whole words of the folder or a file name without the album's or its own title:
+        // not "Water" in "Tidewater", "Harbour" in "Glass Harbour" nor "Lantern" in "Lantern Song", where one in brackets ("(Salt Road Remix)") credits the artist.
+        private static bool AliasNamed(string directoryKey, List<(SlskdFileData File, int Track)> matches, List<string>? tracks, string? album, IEnumerable<string>? aliases)
         {
-            string titleNorm = string.Join(' ', SlskdTitleMatch.TitleWords(album ?? "").Head);
-            List<string> names = [WithoutTitle(directoryKey, titleNorm), .. files.Select(f => WithoutTitle(NameWithoutNumber(f), titleNorm))];
+            string albumHead = HeadWords(album);
+            List<string> names = [WithoutTitle(directoryKey, albumHead),
+                .. matches.Select(m => WithoutTitle(WithoutTitle(NameWithoutNumber(m.File), albumHead), HeadWords(tracks?.ElementAtOrDefault(m.Track))))];
             return aliases?.Select(NormalizeString).Where(alias => alias.Length > 0)
                 .Any(alias => names.Any(name => ContainsWords(name, alias) || ContainsJoined(name, alias))) == true;
         }
+
+        private static string HeadWords(string? title) => string.Join(' ', SlskdTitleMatch.TitleWords(title ?? "").Head);
 
         private static bool NamesMeetSearch(FolderJudgement judgement, string searchArtistNorm, string searchAlbumNorm, bool titlesCarryIt) =>
             string.IsNullOrEmpty(searchAlbumNorm)

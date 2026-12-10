@@ -484,6 +484,20 @@ public class SlskdFolderVerdictTests
     public void search_data_without_aliases_reads_as_none() =>
         Assert.Null(SlskdSearchData.FromJson("""{"artist":"Moonward","album":"Glass Harbour","interactive":false,"expandDirectory":false,"minimumFiles":1}""").Aliases);
 
+    // A word of the file's own title is the title, not an alias: "Lantern" in "Lantern Song" names no one.
+    [Theory]
+    [InlineData("01 Other - Lantern Song.flac", false)]
+    [InlineData("01 Salt Road - Lantern Song.flac", true)]
+    public void a_title_word_is_not_an_alias_named_in_the_file(string file, bool matched)
+    {
+        SlskdFolderVerdict v = JudgeLengths(@"Music\Unsorted\Other", [(file, 200)],
+            GlassHarbourSingle(("Lantern Song", 200_000)) with { Aliases = ["Lantern", "Salt Road"] });
+
+        Assert.Equal(matched, v.Matched);
+        if (!matched)
+            Assert.Contains("one track title, neither artist nor album named", v.Reasons);
+    }
+
     // A remix credit in the album's brackets names the artist under its alias: the length isn't needed.
     [Fact]
     public void an_alias_credited_in_the_album_brackets_names_the_artist()
