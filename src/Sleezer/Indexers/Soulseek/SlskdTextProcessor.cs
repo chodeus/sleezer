@@ -289,9 +289,8 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
                     discs.Add(disc);
             }
 
-            // A folder of audio that is no disc is an edition of its own: "Album" beside "Album (CD1)" + "Album (CD2)".
-            HashSet<string> discDirectories = [.. discs.Select(d => d.Directory)];
-            HashSet<string> editions = new(audioDirectories.Where(d => !discDirectories.Contains(d)), StringComparer.OrdinalIgnoreCase);
+            // Audio in the folder an album key names is another edition: "Album" beside "Album (CD1)" + "Album (CD2)", even a folder that is a disc itself.
+            HashSet<string> editions = new(audioDirectories, StringComparer.OrdinalIgnoreCase);
 
             foreach (IGrouping<string, DiscFolder> album in discs.GroupBy(d => d.Key, StringComparer.OrdinalIgnoreCase))
             {

@@ -189,10 +189,12 @@ public class SlskdTextProcessorTests
         Assert.Equal(directories, Keys(directories));
     }
 
-    [Fact]
-    public void Named_discs_beside_audio_in_their_album_folder_keep_their_own_keys()
+    [Theory]
+    [InlineData(@"@@x\Album")]
+    [InlineData(@"@@x\Artist\Album (CD1)")] // a disc folder itself
+    public void Named_discs_beside_audio_in_their_album_folder_keep_their_own_keys(string album)
     {
-        string[] directories = [@"@@x\Album", @"@@x\Album\CD1 - One", @"@@x\Album\CD2 - Two"];
+        string[] directories = [album, album + @"\CD1 - One", album + @"\CD2 - Two"];
         Assert.Equal(directories, Keys(directories));
     }
 
