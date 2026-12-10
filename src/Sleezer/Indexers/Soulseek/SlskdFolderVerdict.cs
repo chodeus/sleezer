@@ -23,12 +23,8 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
             int strictnessOffset = settings?.MatchStrictness ?? 0;
             string searchArtistNorm = NormalizeString(searchData.Artist ?? "");
             string? fileArtist = IsFuzzyArtistMatch(NormalizeString(folder.Key), searchArtistNorm, strictnessOffset) ? null : searchArtistNorm;
-            TrackTitleEvidence EvidenceIn(IEnumerable<SlskdFileData> files)
-            {
-                (List<SlskdFileData> matched, int covered, int wanted, bool artistNamed) =
-                    MatchWantedTrackFiles(files, searchData.Tracks, searchData.TargetVariantTypes, fileArtist, strictnessOffset);
-                return new(matched, covered, wanted, artistNamed);
-            }
+            TrackTitleEvidence EvidenceIn(IEnumerable<SlskdFileData> files) =>
+                MatchWantedTrackFiles(files, searchData.Tracks, searchData.TargetVariantTypes, fileArtist, strictnessOffset, searchData.Album);
 
             // A later step can reject the preferred codec (one title, Whole Albums Only): the next one is judged in its place.
             List<(FolderJudgement Judgement, TrackTitleEvidence Evidence)> judged = [];
@@ -76,7 +72,7 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
             judgement.ArtistMatch = IsFuzzyArtistMatch(dirNameNorm, searchArtistNorm, strictnessOffset);
 
             AddNameReasons(judgement, albumSearched, isVolumeSearch);
-            bool titlesCarryIt = ApplyTitleEvidence(judgement, evidence, searchArtistNorm);
+            bool titlesCarryIt = ApplyTitleEvidence(judgement, evidence, searchArtistNorm, searchData, () => AliasNamed(directoryKey, evidence.Matches, searchData.Tracks, searchData.Album, searchData.Aliases));
             judgement.Matched = NamesMeetSearch(judgement, searchArtistNorm, albumSearched, titlesCarryIt);
             JudgeCombinedName(judgement, dirNameNorm, searchData, strictnessOffset);
         }
@@ -102,23 +98,49 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
                 judgement.Reasons.Add(AlbumReason(judgement.AlbumMatch, isVolumeSearch));
         }
 
-        // Enough wanted titles in the file names make the folder the album, however it is named. One title in a folder naming
-        // neither artist nor album is too weak ("Keep Dancing" in another artist's "Legs (Keep Dancing)"), unless the file names the artist or no artist was searched.
-        private static bool ApplyTitleEvidence(FolderJudgement judgement, TrackTitleEvidence evidence, string searchArtistNorm)
+        // Enough wanted titles in the file names can make the folder the album, however it is named. One title in a folder naming neither artist
+        // nor album is too weak ("Keep Dancing" in another artist's "Legs (Keep Dancing)"), unless a file name or an alias names the artist or no artist was searched.
+        private static bool ApplyTitleEvidence(FolderJudgement judgement, TrackTitleEvidence evidence, string searchArtistNorm, SlskdSearchData searchData, Func<bool> aliasNamed)
         {
             if (evidence.Share < TrackEvidenceThreshold)
                 return false;
 
-            if (evidence.Covered < 2 && !judgement.ArtistMatch && !judgement.AlbumMatch && !string.IsNullOrEmpty(searchArtistNorm) && !evidence.ArtistNamed)
+            bool artistNamedNowhere = !judgement.ArtistMatch && !string.IsNullOrEmpty(searchArtistNorm) && !evidence.ArtistNamed && !aliasNamed();
+            if (artistNamedNowhere && evidence.Covered < 2 && !judgement.AlbumMatch)
             {
                 judgement.Reasons.Add("one track title, neither artist nor album named");
                 return false;
+            }
+
+            // Another artist's song of the same name repeats the album's name too ("Tidewater - Glow" for Moonward's Glow): only the length can tell.
+            if (artistNamedNowhere && evidence.CoveredBeyondAlbum == 0)
+            {
+                const int tolerance = SlskdReleaseTracks.UnnamedArtistToleranceSeconds;
+                if (SlskdReleaseTracks.TrackLengthMiss(evidence.Matches, searchData.Tracks?.Count ?? 0, searchData.TrackDurations, tolerance) is { } why)
+                {
+                    judgement.Reasons.Add($"artist named nowhere and titles only repeat the album's name: {why}");
+                    return false;
+                }
+
+                judgement.Reasons.Add($"lengths within {tolerance}s, artist named nowhere");
             }
 
             judgement.AlbumMatch = true;
             judgement.Reasons.Add($"track titles {(int)Math.Round(evidence.Share * 100, MidpointRounding.AwayFromZero)}%");
             return true;
         }
+
+        // The artist under another of its names ("Salt Road" for Moonward), as whole words of the folder or a file name without the album's or the tracks' titles:
+        // not "Water" in "Tidewater", "Harbour" in "Glass Harbour" nor "Lantern" in "Lantern Song", where one in brackets ("(Salt Road Remix)") credits the artist.
+        private static bool AliasNamed(string directoryKey, List<(SlskdFileData File, int Track)> matches, List<string>? tracks, string? album, IEnumerable<string>? aliases)
+        {
+            string[] heads = [HeadWords(album), .. (tracks ?? []).Select(HeadWords)];
+            List<string> names = [WithoutTitle(directoryKey, heads), .. matches.Select(m => WithoutTitle(NameWithoutNumber(m.File), heads))];
+            return aliases?.Select(NormalizeString).Where(alias => alias.Length > 0)
+                .Any(alias => names.Any(name => ContainsWords(name, alias) || ContainsJoined(name, alias))) == true;
+        }
+
+        private static string HeadWords(string? title) => string.Join(' ', SlskdTitleMatch.TitleWords(title ?? "").Head);
 
         private static bool NamesMeetSearch(FolderJudgement judgement, string searchArtistNorm, string searchAlbumNorm, bool titlesCarryIt) =>
             string.IsNullOrEmpty(searchAlbumNorm)
@@ -305,8 +327,10 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
         }
 
         // The wanted tracks found in the folder's file names (MatchWantedTrackFiles).
-        private readonly record struct TrackTitleEvidence(List<SlskdFileData> Files, int Covered, int Wanted, bool ArtistNamed)
+        private readonly record struct TrackTitleEvidence(List<(SlskdFileData File, int Track)> Matches, int Covered, int Wanted, bool ArtistNamed, int CoveredBeyondAlbum)
         {
+            public List<SlskdFileData> Files { get; } = [.. Matches.Select(m => m.File)];
+
             public double Share => Wanted > 0 ? Covered / (double)Wanted : 0;
 
             public bool CoversEveryTitle => Wanted > 0 && Covered >= Wanted;

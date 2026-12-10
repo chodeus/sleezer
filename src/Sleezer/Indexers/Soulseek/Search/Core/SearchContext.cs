@@ -48,6 +48,11 @@ public sealed record SearchContext
 
     public string? SearchAlbum => NormalizedAlbum ?? Album;
 
+    // An alias this short ("DJ") names too much on its own: searches and the folder check skip it.
+    private const int MinAliasLength = 4;
+
+    public IEnumerable<string> UsableAliases => Aliases.Where(a => !string.IsNullOrWhiteSpace(a) && a.Length >= MinAliasLength);
+
     public bool IsVariousArtists => QueryType.HasFlag(QueryType.VariousArtists);
     public bool IsSelfTitled => QueryType.HasFlag(QueryType.SelfTitled);
     public bool IsShortName => QueryType.HasFlag(QueryType.ShortName);
@@ -90,6 +95,7 @@ public sealed record SearchQuery
     public IReadOnlyList<string> TargetVariantTypes { get; init; } = [];
     public string? VariantAlbum { get; init; }
     public string? AlbumType { get; init; }
+    public IReadOnlyList<string> Aliases { get; init; } = [];
     public string? SearchText { get; init; }
 
     public static SearchQuery FromContext(SearchContext context) => new()
@@ -104,8 +110,25 @@ public sealed record SearchQuery
         TargetVariantTypes = context.TargetVariantTypes,
         VariantAlbum = context.VariantAlbum,
         AlbumType = context.AlbumType,
+        Aliases = [.. context.UsableAliases],
         SearchText = null
     };
+
+    /// <summary>What the parser learns about the search; it travels in the request as JSON.</summary>
+    public SlskdSearchData ToSearchData(int minimumFiles, int? maximumFiles) => new(
+        Artist: Artist,
+        Album: Album ?? "",
+        Interactive: Interactive,
+        ExpandDirectory: ExpandDirectory,
+        MinimumFiles: minimumFiles,
+        MaximumFiles: maximumFiles,
+        TrackCount: TrackCount,
+        Tracks: Tracks.Take(50).ToList(),
+        TargetVariantTypes: TargetVariantTypes.Count > 0 ? TargetVariantTypes.ToList() : null,
+        AlbumType: AlbumType,
+        TrackDurations: TrackDurations.Count > 0 ? TrackDurations.Take(200).ToList() : null,
+        VariantAlbum: VariantAlbum,
+        Aliases: Aliases.Count > 0 ? [.. Aliases] : null);
 }
 
 public delegate IEnumerable<IndexerRequest> SearchExecutor(SearchQuery query);

@@ -8,6 +8,9 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
         // The Match Release Tracks help text in SlskdSettings quotes this value.
         internal const int LengthToleranceSeconds = 8;
 
+        // Where nothing names the artist and the titles only repeat the album's name, the length is the only evidence left.
+        internal const int UnnamedArtistToleranceSeconds = 3;
+
         /// <summary>Why the files are not the release's tracks, or null when count, titles and lengths all agree.</summary>
         internal static string? Mismatch(IReadOnlyCollection<SlskdFileData> audioFiles, int trackCount, int coveredTitles, int wantedTitles, IReadOnlyList<int>? trackDurationsMs)
         {
@@ -74,6 +77,24 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
         /// <summary>The lengths the peer reports for the files, ascending.</summary>
         internal static List<int> FileSeconds(IEnumerable<SlskdFileData> files) =>
             [.. files.Select(f => f.Length).OfType<int>().Where(s => s > 0).Order()];
+
+        /// <summary>Why a file's length doesn't back the track whose title it holds, or null when each is within the tolerance.</summary>
+        internal static string? TrackLengthMiss(IEnumerable<(SlskdFileData File, int Track)> matches, int titleCount, IReadOnlyList<int>? trackDurationsMs, int toleranceSeconds)
+        {
+            // Titles skip a track without one and lengths don't: a title's place finds its length only when the counts agree.
+            IReadOnlyList<int> durationsMs = trackDurationsMs?.Count == titleCount ? trackDurationsMs : [];
+            foreach ((SlskdFileData file, int track) in matches)
+            {
+                if (file.Length is not > 0)
+                    return "a file has no length";
+                if (track >= durationsMs.Count || durationsMs[track] <= 0)
+                    return "a track's length is unknown";
+                if (Math.Abs(file.Length.Value - (durationsMs[track] / 1000.0)) > toleranceSeconds)
+                    return $"lengths not within {toleranceSeconds}s";
+            }
+
+            return null;
+        }
 
         /// <summary>How many lengths pair within the tolerance, each used once. Both lists must be ascending.</summary>
         internal static int Paired(List<int> expected, List<int> actual)

@@ -55,8 +55,6 @@ public sealed class PartialAlbumStrategy : SearchStrategyBase
 
 public sealed class AliasStrategy : SearchStrategyBase
 {
-    private const int MinAliasLength = 4;
-
     public override string Name => "Artist Alias";
     public override SearchTier Tier => SearchTier.Fallback;
     public override int Priority => 20;
@@ -65,15 +63,11 @@ public sealed class AliasStrategy : SearchStrategyBase
 
     public override bool CanExecute(SearchContext context, QueryType queryType) =>
         !context.IsVariousArtists &&
-        context.Aliases.Count > 0 &&
-        context.Aliases.Any(a => !string.IsNullOrWhiteSpace(a) && a.Length >= MinAliasLength);
+        context.UsableAliases.Any();
 
     public override string? GetQuery(SearchContext context, QueryType queryType)
     {
-        string? alias = context.Aliases
-            .FirstOrDefault(a => !string.IsNullOrWhiteSpace(a) &&
-                                 a.Length >= MinAliasLength &&
-                                 !a.Equals(context.Artist, StringComparison.OrdinalIgnoreCase));
+        string? alias = context.UsableAliases.FirstOrDefault(a => !a.Equals(context.Artist, StringComparison.OrdinalIgnoreCase));
 
         if (string.IsNullOrWhiteSpace(alias))
             return null;

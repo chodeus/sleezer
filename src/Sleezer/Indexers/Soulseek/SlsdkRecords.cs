@@ -167,7 +167,8 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
         [property: JsonPropertyName("variantTypes")] List<string>? TargetVariantTypes = null,
         [property: JsonPropertyName("albumType")] string? AlbumType = null,
         [property: JsonPropertyName("trackDurations")] List<int>? TrackDurations = null,
-        [property: JsonPropertyName("variantAlbum")] string? VariantAlbum = null)
+        [property: JsonPropertyName("variantAlbum")] string? VariantAlbum = null,
+        [property: JsonPropertyName("aliases")] List<string>? Aliases = null)
     {
         private static readonly JsonSerializerOptions _jsonOptions = new() { PropertyNameCaseInsensitive = true };
         public static SlskdSearchData FromJson(string jsonString) => JsonSerializer.Deserialize<SlskdSearchData>(jsonString, _jsonOptions)!;

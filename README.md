@@ -32,6 +32,7 @@ Sleezer builds on Tubifarry and TrevTV's Deezer and Tidal plugins, and adds:
 * Albums arrive whole: a file slskd refuses never leaves a short import.
 * Mixed-codec folders judged codec by codec.
 * Multi-disc albums with named disc folders (`CD1 - Mixed by …`, `CD2 - …`) found as one release.
+* A single's title alone no longer picks another artist's song of that name: a share that never names the artist and only repeats the single's title needs matching file lengths too.
 * Optional Match Release Tracks check (one file per track, titles and lengths matched), and a `[Soulseek]` label and `SOURCE=soulseek` tag for custom formats.
 * A peer's private-chat check answered while you download from them.
 
@@ -49,6 +50,7 @@ Sleezer builds on Tubifarry and TrevTV's Deezer and Tidal plugins, and adds:
 * FFmpeg rules for `ogg` and `mp4` files match them, Opus files' bitrates are read, and an OGG target takes a bitrate and `:cbr`.
 * FFmpeg reads the codec inside `.ogg` and `.mp4` files, so FLAC or ALAC in them counts as lossless.
 * Search Sniper counts custom format score in Cutoff Not Met.
+* An artist from the Last.fm metadata source has no aliases, not its similar artists, so searches and checks don't take them for it. One added before v1.40.6 keeps them until a refresh replaces its details.
 * Logins and API keys masked in logs.
 * Builds for current Lidarr and for Lidarr 4.0 (`net10.0`).
 
@@ -243,6 +245,7 @@ A few Slskd behaviours worth knowing, all born from live-log audits of real-worl
 
 * **Remix/variant qualifiers are hard boundaries.** A folder named `Song (Artist Remix)` will never match a search for the plain `Song`, and vice versa — same for `rework`, `bootleg`, `VIP`, `edit`, `instrumental`, `acapella`, and `karaoke`. Two releases that each *name* a remixer only match when those names agree; a generic qualifier (`Remixes` with nobody named) matches any remix release. Deluxe/remastered editions are unaffected. A folder named after the artist is never read as a qualifier, so an artist called `Live` is not a live version.
 * **A multi-disc album is one result.** `Album\CD1` + `Album\CD2` subfolders always fold into `Album`, with any tracks in `Album` itself. Folders like `Album (CD1)` + `Album (CD2)` and named discs like `CD1 - Mixed by …` + `CD2 - …` are grouped too, when every disc from 1 up is there. One of those found alone, or next to other audio that may be another edition (a plain `Album` folder, or tracks in the album folder itself), stays a result of its own. So does a named disc whose name carries a version (`CD1 - Instrumentals`), so the remix check still sees it.
+* **When a share never names the artist, a single's title must come with its length.** A share names the artist when a folder, or a file name holding one of the release's track titles, gives the artist's name or one of its Lidarr aliases (4 or more characters, as whole words or run together, as "SaltRoad" for "Salt Road", outside the album's and the tracks' titles; a credit in a title's brackets, as "(Salt Road Remix)", counts). One that doesn't can still match when its file names hold the release's track titles. When those titles only repeat the album's name, as a single's own title does, the file matched to each title must also be within 3 seconds of that track; without a length for that file and its track, the check fails. Other files in the share are not checked.
 * **Recently-failed sources sit out automatic searches on an escalating clock.** When a download fails ("File not shared.", remote cancel), that release is excluded from automatic grabs — one hour after a first failure, six after a second, a full day from the third — so a transiently busy peer retries quickly while a dead share stops being hammered. Interactive search still shows everything — a manual re-grab is deliberate.
 * **Failed grabs retry cleanly.** A re-grab after a failure tracks under a fresh download id, so a completed retry imports instead of being silently ignored by Lidarr's tracked-download cache (which permanently remembers the failed id until a restart).
 * **Downloads survive Lidarr restarts.** In-flight and completed Slskd transfers re-attach to their grabs after a restart — including multi-disc and retried grabs — so nothing sits finished in Slskd, invisible to Lidarr.
@@ -431,6 +434,8 @@ Sleezer can fetch artist and album metadata from **Discogs**, **Deezer**, and **
 4. **Multi-Source Population** — missing fields from the primary get filled in from secondary sources.
 
 Best results come with artists that are linked across multiple metadata systems, which is typically the case on MusicBrainz.
+
+Last.fm gives no artist aliases, so an artist from Last.fm has none: its similar artists are not stored as aliases, where searches and download checks would take them for the artist. An artist added from Last.fm before v1.40.6 keeps them until a refresh replaces its details from Last.fm (**Refresh & Scan** on the artist's page starts one).
 
 ### Similar Artists 🧷
 

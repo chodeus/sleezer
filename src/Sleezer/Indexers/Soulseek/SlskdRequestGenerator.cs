@@ -399,19 +399,7 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
                 _ => null
             };
 
-            request.ContentSummary = JsonSerializer.Serialize(new SlskdSearchData(
-                Artist: query.Artist,
-                Album: query.Album ?? "",
-                Interactive: query.Interactive,
-                ExpandDirectory: query.ExpandDirectory,
-                MinimumFiles: minimumFiles,
-                MaximumFiles: maximumFiles,
-                TrackCount: query.TrackCount,
-                Tracks: query.Tracks.Take(50).ToList(),
-                TargetVariantTypes: query.TargetVariantTypes.Count > 0 ? query.TargetVariantTypes.ToList() : null,
-                AlbumType: query.AlbumType,
-                TrackDurations: query.TrackDurations.Count > 0 ? query.TrackDurations.Take(200).ToList() : null,
-                VariantAlbum: query.VariantAlbum));
+            request.ContentSummary = JsonSerializer.Serialize(query.ToSearchData(minimumFiles, maximumFiles));
 
             return request;
         }
