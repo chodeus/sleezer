@@ -46,7 +46,7 @@ Sleezer builds on Tubifarry and TrevTV's Deezer and Tidal plugins, and adds:
 
 * Queue Cleaner removes through the download client, keeps Blocklist Only items queued, and renames every file.
 * FFmpeg from Sleezer's own builds, SHA-256 checked and updated daily.
-* FFmpeg conversion to WAV or AIFF keeps the bit depth and sample rate, and a lossy target with no bitrate takes a lower lossy source's bitrate instead of its default.
+* FFmpeg conversion to WAV or AIFF keeps the bit depth and sample rate unless the rule names them, and a lossy target with no bitrate takes a lower lossy source's bitrate instead of its default.
 * FFmpeg rules for `ogg` and `mp4` files match them, Opus files' bitrates are read, and an OGG target takes a bitrate and `:cbr`.
 * FFmpeg reads the codec inside `.ogg` and `.mp4` files, so FLAC or ALAC in them counts as lossless.
 * Search Sniper counts custom format score in Cutoff Not Met.
