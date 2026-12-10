@@ -46,7 +46,7 @@ Sleezer builds on Tubifarry and TrevTV's Deezer and Tidal plugins, and adds:
 
 * Queue Cleaner removes through the download client, keeps Blocklist Only items queued, and renames every file.
 * FFmpeg from Sleezer's own builds, SHA-256 checked and updated daily.
-* FFmpeg conversion to WAV or AIFF keeps the bit depth and sample rate unless the rule names them, and a lossy target with no bitrate takes a lower lossy source's bitrate instead of its default.
+* FFmpeg conversion to WAV or AIFF keeps the bit depth and sample rate unless the rule names lower ones, and a lossy target with no bitrate takes a lower lossy source's bitrate instead of its default.
 * FFmpeg rules for `ogg` and `mp4` files match them, Opus files' bitrates are read, and an OGG target takes a bitrate and `:cbr`.
 * FFmpeg reads the codec inside `.ogg` and `.mp4` files, so FLAC or ALAC in them counts as lossless.
 * Search Sniper counts custom format score in Cutoff Not Met.
@@ -290,7 +290,7 @@ For lossy targets you may specify a bitrate in kbps, rounded to the nearest stan
 
 Without a bitrate, a lossy target uses the default. A lossy source below the default is converted at its own bitrate, and one whose bitrate can't be read, or is below the target's minimum, is left as it is.
 
-Encoding is VBR by default; append `:cbr` to force constant bitrate. Lossless targets take an optional **bit depth** instead of a bitrate: `16` or `24` for FLAC and ALAC, `16`, `24` or `32` for WAV and AIFF. Without one, the file keeps its bit depth where the target can write it: FLAC and ALAC write only 16 or 24-bit, so a file of another depth comes out as one of those. A WAV or AIFF target leaves a file as it is when it can't keep its bit depth: 8-bit, 64-bit float, or unreadable. A lossless target keeps the sample rate unless the rule names one. A file that already has a lossless rule's format, bit depth and sample rate is left as it is. A file that takes ffprobe over 60 seconds to read is left as it is.
+Encoding is VBR by default; append `:cbr` to force constant bitrate. Lossless targets take an optional **bit depth** instead of a bitrate: `16` or `24` for FLAC and ALAC, `16`, `24` or `32` for WAV and AIFF. Without one, the file keeps its bit depth where the target can write it: FLAC and ALAC write only 16 or 24-bit, so a file of another depth comes out as one of those. A WAV or AIFF target leaves a file as it is when it can't keep its bit depth: 8-bit, 64-bit float, or unreadable. A lossless target keeps the sample rate unless the rule names a lower one. A file that already has a lossless rule's format, bit depth and sample rate is left as it is. A file that takes ffprobe over 60 seconds to read is left as it is.
 
 #### Custom Conversion Rules
 
