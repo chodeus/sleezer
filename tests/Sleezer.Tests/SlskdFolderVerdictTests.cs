@@ -484,13 +484,15 @@ public class SlskdFolderVerdictTests
     public void search_data_without_aliases_reads_as_none() =>
         Assert.Null(SlskdSearchData.FromJson("""{"artist":"Moonward","album":"Glass Harbour","interactive":false,"expandDirectory":false,"minimumFiles":1}""").Aliases);
 
-    // A word of the file's own title is the title, not an alias: "Lantern" in "Lantern Song" names no one.
+    // A word of a track's title is the title, not an alias: "Lantern" in "Lantern Song" names no one, in a file name or a folder.
     [Theory]
-    [InlineData("01 Other - Lantern Song.flac", false)]
-    [InlineData("01 Salt Road - Lantern Song.flac", true)]
-    public void a_title_word_is_not_an_alias_named_in_the_file(string file, bool matched)
+    [InlineData(@"Music\Unsorted\Other", "01 Other - Lantern Song.flac", false)]
+    [InlineData(@"Music\Unsorted\Lantern Song", "01 Lantern Song.flac", false)]
+    [InlineData(@"Music\Unsorted\Other", "01 Salt Road - Lantern Song.flac", true)]
+    [InlineData(@"Music\Salt Road\Lantern Song", "01 Lantern Song.flac", true)]
+    public void a_title_word_is_not_an_alias_named_in_a_name(string folder, string file, bool matched)
     {
-        SlskdFolderVerdict v = JudgeLengths(@"Music\Unsorted\Other", [(file, 200)],
+        SlskdFolderVerdict v = JudgeLengths(folder, [(file, 200)],
             GlassHarbourSingle(("Lantern Song", 200_000)) with { Aliases = ["Lantern", "Salt Road"] });
 
         Assert.Equal(matched, v.Matched);

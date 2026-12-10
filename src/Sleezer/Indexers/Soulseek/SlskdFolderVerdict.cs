@@ -130,13 +130,14 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
             return true;
         }
 
-        // The artist under another of its names ("Salt Road" for Moonward), as whole words of the folder or a file name without the album's or its own title:
+        // The artist under another of its names ("Salt Road" for Moonward), as whole words of the folder or a file name without the album's or the tracks' titles:
         // not "Water" in "Tidewater", "Harbour" in "Glass Harbour" nor "Lantern" in "Lantern Song", where one in brackets ("(Salt Road Remix)") credits the artist.
         private static bool AliasNamed(string directoryKey, List<(SlskdFileData File, int Track)> matches, List<string>? tracks, string? album, IEnumerable<string>? aliases)
         {
             string albumHead = HeadWords(album);
-            List<string> names = [WithoutTitle(directoryKey, albumHead),
-                .. matches.Select(m => WithoutTitle(WithoutTitle(NameWithoutNumber(m.File), albumHead), HeadWords(tracks?.ElementAtOrDefault(m.Track))))];
+            List<string> ownHeads = [.. matches.Select(m => HeadWords(tracks?.ElementAtOrDefault(m.Track)))];
+            List<string> names = [ownHeads.Aggregate(WithoutTitle(directoryKey, albumHead), WithoutTitle),
+                .. matches.Select((m, i) => WithoutTitle(WithoutTitle(NameWithoutNumber(m.File), albumHead), ownHeads[i]))];
             return aliases?.Select(NormalizeString).Where(alias => alias.Length > 0)
                 .Any(alias => names.Any(name => ContainsWords(name, alias) || ContainsJoined(name, alias))) == true;
         }
