@@ -231,11 +231,12 @@ public sealed class FFmpegConverterLiveTests : IDisposable
         Assert.Equal(Pinned, File.GetLastWriteTimeUtc(path));
     }
 
-    // A format tag beats the custom rule; no-conversion beats both from any place among the tags.
+    // A format tag beats the custom rule; no-conversion beats both from any place among the tags; other tags leave it to the rule.
     [Theory]
-    [InlineData(new[] { "favourite", "wav" }, ".wav")]
-    [InlineData(new[] { "wav", "no-conversion" }, ".flac")]
-    public void An_artist_tag_beats_the_custom_rules_and_no_conversion_beats_every_tag(string[] tags, string extension)
+    [InlineData(new[] { "favourite", "wav" }, ".wav", 96000)]
+    [InlineData(new[] { "wav", "no-conversion" }, ".flac", 96000)]
+    [InlineData(new[] { "favourite" }, ".flac", 44100)]
+    public void An_artist_tag_beats_the_custom_rules_and_no_conversion_beats_every_tag(string[] tags, string extension, int rate)
     {
         CorruptionScannerContractTests.RequireFfmpeg();
         FakeTagService tagService = new(tags);
@@ -245,7 +246,7 @@ public sealed class FFmpegConverterLiveTests : IDisposable
         Converter("flac", "flac:16:44100", tags: tagService).TrackMetadata(artist, file);
 
         Assert.Equal(extension, Path.GetExtension(file.Path));
-        Assert.Equal(96000, Stream(file.Path, "sample_rate"));
+        Assert.Equal(rate, Stream(file.Path, "sample_rate"));
     }
 
     // Nothing to change: the file isn't rewritten, whether or not the rule names a sample rate.
@@ -264,6 +265,30 @@ public sealed class FFmpegConverterLiveTests : IDisposable
 
         Assert.Equal(before, File.ReadAllBytes(path));
         Assert.Equal(Pinned, File.GetLastWriteTimeUtc(path));
+    }
+
+    [Fact]
+    public void A_rule_at_the_files_own_sample_rate_still_lowers_its_bit_depth()
+    {
+        CorruptionScannerContractTests.RequireFfmpeg();
+        TrackFile file = new() { Path = Tone("24-44.flac", "flac", "s32", 44100) };
+
+        Converter("flac:24", "flac:16:44100").TrackMetadata(new Artist(), file);
+
+        Assert.Equal(16, Stream(file.Path, "bits_per_raw_sample"));
+        Assert.Equal(44100, Stream(file.Path, "sample_rate"));
+    }
+
+    [Fact]
+    public void A_rule_at_the_files_own_sample_rate_still_changes_its_format()
+    {
+        CorruptionScannerContractTests.RequireFfmpeg();
+        TrackFile file = new() { Path = Tone("16-44.flac", "flac", "s16", 44100) };
+
+        Converter("flac", "wav:44100").TrackMetadata(new Artist(), file);
+
+        Assert.Equal(".wav", Path.GetExtension(file.Path));
+        Assert.Equal(44100, Stream(file.Path, "sample_rate"));
     }
 
     // A re-encode at the same settings can be byte-identical: a rewrite still moves the time.

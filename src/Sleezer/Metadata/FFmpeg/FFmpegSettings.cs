@@ -24,7 +24,7 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
             // Validate custom conversion rules
             RuleFor(x => x.CustomConversion)
                 .Must(customConversions => customConversions?.All(IsValidConversionRule) != false)
-                .WithMessage((_, rules) => $"The rule '{FirstRule(rules, rule => !IsValidConversionRule(rule))}' can't be saved: each rule needs a Key such as flac, flac:24 or flac:24:>48000 and a Value such as mp3:320, flac:16 or flac:16:44100 (a lossless target's sample rate is one of {string.Join(", ", RuleParser.StandardSampleRates)}).");
+                .WithMessage((_, rules) => $"The rule '{FirstRule(rules, rule => !IsValidConversionRule(rule))}' can't be saved: each rule needs a Key such as flac, flac:24 or flac:24:>48000 and a Value such as mp3:320, flac:16 or flac:16:44100 (only a lossless target takes a sample rate, one of {string.Join(", ", RuleParser.StandardSampleRates)}).");
 
             RuleFor(x => x.CustomConversion)
                 .Must(customConversions => customConversions?.All(IsValidLossyConversion) != false)
