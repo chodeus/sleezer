@@ -290,7 +290,7 @@ For lossy targets you may specify a bitrate in kbps, rounded to the nearest stan
 
 Without a bitrate, a lossy target uses the default. A lossy source below the default is converted at its own bitrate, and one whose bitrate can't be read, or is below the target's minimum, is left as it is.
 
-Encoding is VBR by default; append `:cbr` to force constant bitrate. Lossless targets take an optional **bit depth** instead of a bitrate: `16` or `24` for FLAC and ALAC, `16`, `24` or `32` for WAV and AIFF. Without one, the file keeps its bit depth where the target can write it: FLAC and ALAC write only 16 or 24-bit, so a file of another depth comes out as one of those. A WAV or AIFF target leaves a file as it is when it can't keep its bit depth: 8-bit, 64-bit float, or unreadable. A lossless target keeps the sample rate unless the rule names one. A file that takes ffprobe over 60 seconds to read is left as it is.
+Encoding is VBR by default; append `:cbr` to force constant bitrate. Lossless targets take an optional **bit depth** instead of a bitrate: `16` or `24` for FLAC and ALAC, `16`, `24` or `32` for WAV and AIFF. Without one, the file keeps its bit depth where the target can write it: FLAC and ALAC write only 16 or 24-bit, so a file of another depth comes out as one of those. A WAV or AIFF target leaves a file as it is when it can't keep its bit depth: 8-bit, 64-bit float, or unreadable. A lossless target keeps the sample rate unless the rule names one. A file that already has a lossless rule's format, bit depth and sample rate is left as it is. A file that takes ffprobe over 60 seconds to read is left as it is.
 
 #### Custom Conversion Rules
 
@@ -314,7 +314,7 @@ A two-column list. The **Key** is the file you want to match; the **Value** is w
 * A target format, optionally followed by a quality:
   * lossy target → bitrate in kbps: `mp3:320`, `opus:192`
   * lossless target → bit depth (`16`/`24`, WAV and AIFF also `32`): `flac:24`
-  * lossless target → a sample rate, after the bit depth or alone: `flac:16:44100`, `flac:44100`. One of 44100, 48000, 88200, 96000, 176400 or 192000. A file below it keeps its own, so a 44.1 kHz file is never raised to 48 kHz, and one that already has the rule's format, bit depth and sample rate is left as it is. So is a file whose sample rate can't be read.
+  * lossless target → a sample rate, after the bit depth or alone: `flac:16:44100`, `flac:44100`. One of 44100, 48000, 88200, 96000, 176400 or 192000. A file below it keeps its own, so a 44.1 kHz file is never raised to 48 kHz. A file whose sample rate can't be read is left as it is.
 * Add `:cbr` to a lossy target to force constant bitrate: `opus:192:cbr`.
 
 **No-upscaling rules.** Sleezer skips any rule that would fake quality the source doesn't have. There are three separate checks:
@@ -333,11 +333,10 @@ The bitrate check **only** compares a lossy source against a lossy target. A los
 
 Add a Lidarr **Tag** to an artist to override the rules above for everything by that artist:
 
-* `opus-192`, `flac`, `mp3-320` — format with an optional `-bitrate`, for every file of the artist.
-* `flac:24:>48000->flac:16:44100` — a whole rule, Key and Value joined by `->`, for the artist's files its Key matches.
+* `opus-192`, `flac`, `mp3-320` — format with an optional `-bitrate`.
 * `no-conversion` — disable conversion for that artist entirely, whatever other tags it has.
 
-The first of the artist's tags that applies to a file is used, before any Custom Conversion Rule.
+Artist tags take precedence over Custom Conversion Rules.
 
 #### Per-format toggles
 

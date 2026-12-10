@@ -286,10 +286,8 @@ namespace NzbDrone.Plugin.Sleezer.Core.Model
         /// <returns>True if conversion succeeded, false otherwise</returns>
         public async Task<bool> TryConvertToFormatAsync(AudioFormat audioFormat, int? targetBitrate = null, int? targetBitDepth = null, bool useCBR = false, int? targetSampleRate = null)
         {
-            _logger?.Trace($"Converting {Path.GetFileName(TrackPath)} to {audioFormat}" +
-                          (targetBitrate.HasValue ? $" at {targetBitrate}kbps" :
-                           targetBitDepth.HasValue ? $" at {targetBitDepth}-bit" : "") +
-                          (targetSampleRate.HasValue ? $" {targetSampleRate} Hz" : ""));
+            _logger?.Trace("Converting {File} to {Format}: bitrate {Bitrate}kbps, bit depth {BitDepth}, sample rate {SampleRate} Hz",
+                Path.GetFileName(TrackPath), audioFormat, targetBitrate, targetBitDepth, targetSampleRate);
 
             if (!CheckFFmpegInstalled())
                 return false;

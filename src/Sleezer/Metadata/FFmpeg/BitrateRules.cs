@@ -190,7 +190,6 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
         public const string LossyRuleIdentifier = "lossy";
         public const string LosslessRuleIdentifier = "lossless";
         public const string NoConversionTag = "no-conversion";
-        public const string RuleTagSeparator = "->";
         private const int MaxBitDepth = 64;
         private const int MinimumSampleRate = 8000;
         public static readonly IReadOnlyList<int> StandardSampleRates = [44100, 48000, 88200, 96000, 176400, 192000];
@@ -218,18 +217,6 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
             if (string.IsNullOrWhiteSpace(tagLabel))
                 return false;
 
-            // A whole rule in one tag: "flac:24:>48000->flac:16:44100".
-            int separator = tagLabel.IndexOf(RuleTagSeparator, StringComparison.Ordinal);
-            if (separator > 0)
-            {
-                if (!TryParseRule(tagLabel[..separator], tagLabel[(separator + RuleTagSeparator.Length)..], out rule))
-                    return false;
-
-                rule.IsArtistRule = true;
-                return true;
-            }
-
-            // A format tag and no-conversion apply to every file of the artist.
             rule.IsGlobalRule = true;
 
             if (string.Equals(tagLabel, NoConversionTag, StringComparison.OrdinalIgnoreCase))

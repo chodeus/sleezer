@@ -47,26 +47,14 @@ public partial class ConversionRuleKeyTests
         Assert.Equal(matches, Saved(key).Matches(format, 320, bitDepth, sampleRate));
     }
 
-    // Lidarr keeps a tag's label lowercased: a whole rule fits, and a format tag or no-conversion covers every file.
     [Theory]
-    [InlineData("flac:24:>48000->flac:16:44100", AudioFormat.FLAC, 24, true)]
-    [InlineData("flac:24:>48000->flac:16:44100", AudioFormat.FLAC, 16, false)]
-    [InlineData("mp3-320", AudioFormat.WAV, 16, true)]
-    [InlineData("no-conversion", AudioFormat.MP3, null, true)]
-    public void An_artist_tag_is_a_rule_whose_key_fits_its_files(string label, AudioFormat format, int? bitDepth, bool matches)
+    [InlineData("mp3-320", AudioFormat.WAV, 16)]
+    [InlineData("flac", AudioFormat.MP3, null)]
+    [InlineData("no-conversion", AudioFormat.FLAC, 24)]
+    public void An_artist_tag_applies_to_every_file_of_the_artist(string label, AudioFormat format, int? bitDepth)
     {
         Assert.True(RuleParser.TryParseArtistTag(label, out ConversionRule rule));
-        Assert.True(rule.IsArtistRule);
-        Assert.Equal(matches, rule.Matches(format, 320, bitDepth, 44100));
-    }
-
-    [Theory]
-    [InlineData("flac:24->")]
-    [InlineData("->flac:16")]
-    [InlineData("flac:24->flac:16:44000")]
-    public void An_artist_tag_holding_a_malformed_rule_is_no_rule(string label)
-    {
-        Assert.False(RuleParser.TryParseArtistTag(label, out _));
+        Assert.True(rule.Matches(format, 320, bitDepth, 96000));
     }
 
     [Fact]

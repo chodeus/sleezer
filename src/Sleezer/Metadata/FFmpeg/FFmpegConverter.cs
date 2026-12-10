@@ -131,9 +131,10 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
             if (result.IsBlocked || !KeepsSourceSampleRate(result, source, trackFile.Path) || !KeepsSourceBitDepth(result, source, trackFile.Path) || !KeepsSourceBitrate(result, source, trackFile.Path))
                 return;
 
-            if (result.TargetSampleRate.HasValue && result.TargetFormat == source.Format && result.TargetSampleRate == source.SampleRate && result.TargetBitDepth == source.BitDepth)
+            int? bitDepth = result.TargetBitDepth ?? source.BitDepth, sampleRate = result.TargetSampleRate ?? source.SampleRate;
+            if (result.TargetFormat == source.Format && !AudioFormatHelper.IsLossyTarget(result.TargetFormat) && bitDepth == source.BitDepth && sampleRate == source.SampleRate)
             {
-                _logger.Debug("Not converting {Path}: it already is {Target}", trackFile.Path, Describe(result.TargetFormat, null, result.TargetBitDepth, result.TargetSampleRate));
+                _logger.Debug("Not converting {Path}: it already is {Target}", trackFile.Path, Describe(result.TargetFormat, null, bitDepth, sampleRate));
                 return;
             }
 
@@ -197,7 +198,7 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
             }
             catch (Exception ex)
             {
-                _logger.Error(ex, "Failed to get bitrate: {0}", filePath);
+                _logger.Error(ex, "Failed to probe {Path}", filePath);
                 return (null, null, null);
             }
         }
@@ -221,6 +222,8 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
                 using FfmpegInput input = FfmpegPaths.Input(filePath);
                 string probeArgs = $"-v error -select_streams a:0 -show_entries stream=bits_per_raw_sample,sample_fmt,sample_rate -of default=noprint_wrappers=1 \"{input.Path}\"";
                 string probeOutput = await Probe.New().Start(probeArgs, cancellationToken);
+                if (string.IsNullOrWhiteSpace(probeOutput))
+                    return (null, null, null);
 
                 Dictionary<string, string> entries = probeOutput.Split('\n', StringSplitOptions.RemoveEmptyEntries)
                     .Select(line => line.Trim().Split('=', 2))
@@ -236,7 +239,7 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
             }
             catch (Exception ex)
             {
-                _logger.Error(ex, "Failed to get bit depth: {0}", filePath);
+                _logger.Error(ex, "Failed to probe {Path}", filePath);
                 return (null, null, null);
             }
         }
@@ -312,7 +315,6 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
         /// <summary>The file as probed and the tag or rule that fits it, when one does or a Convert toggle applies; null when nothing does.</summary>
         private async Task<ConversionPlan?> SourceToConvert(TrackFile trackFile)
         {
-            // no-conversion wins wherever it sits among the artist's tags.
             List<ConversionRule> tagRules = GetArtistTagRules(trackFile);
             if (tagRules.Any(rule => rule.TargetFormat == AudioFormat.Unknown))
             {

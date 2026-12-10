@@ -221,31 +221,53 @@ public sealed class FFmpegConverterLiveTests : IDisposable
         CorruptionScannerContractTests.RequireFfmpeg();
         string path = Tone("44.flac", "flac", "s16", 44100);
         byte[] before = File.ReadAllBytes(path);
+        File.SetLastWriteTimeUtc(path, Pinned);
         TrackFile file = new() { Path = path };
 
         Converter("flac", "flac:48000").TrackMetadata(new Artist(), file);
 
         Assert.Equal(path, file.Path);
         Assert.Equal(before, File.ReadAllBytes(path));
+        Assert.Equal(Pinned, File.GetLastWriteTimeUtc(path));
     }
 
-    // A tag holding a whole rule applies to the artist's files that fit its Key; no-conversion beats it from any place in the list.
+    // A format tag beats the custom rule; no-conversion beats both from any place among the tags.
     [Theory]
-    [InlineData(new[] { "favourite", "flac:24:>48000->flac:16:44100" }, 16, 44100)]
-    [InlineData(new[] { "flac:24:>48000->flac:16:44100", "no-conversion" }, 24, 96000)]
-    [InlineData(new[] { "flac:16->flac:16:44100" }, 24, 96000)]
-    public void An_artist_tag_holding_a_rule_converts_the_files_its_key_fits(string[] tags, int bits, int rate)
+    [InlineData(new[] { "favourite", "wav" }, ".wav")]
+    [InlineData(new[] { "wav", "no-conversion" }, ".flac")]
+    public void An_artist_tag_beats_the_custom_rules_and_no_conversion_beats_every_tag(string[] tags, string extension)
     {
         CorruptionScannerContractTests.RequireFfmpeg();
         FakeTagService tagService = new(tags);
         Artist artist = new() { Tags = tagService.Ids };
         TrackFile file = new() { Path = Tone("96.flac", "flac", "s32", 96000), Artist = new LazyLoaded<Artist>(artist) };
 
-        Converter("wav", "flac", tags: tagService).TrackMetadata(artist, file);
+        Converter("flac", "flac:16:44100", tags: tagService).TrackMetadata(artist, file);
 
-        Assert.Equal(bits, Stream(file.Path, "bits_per_raw_sample"));
-        Assert.Equal(rate, Stream(file.Path, "sample_rate"));
+        Assert.Equal(extension, Path.GetExtension(file.Path));
+        Assert.Equal(96000, Stream(file.Path, "sample_rate"));
     }
+
+    // Nothing to change: the file isn't rewritten, whether or not the rule names a sample rate.
+    [Theory]
+    [InlineData("flac:16")]
+    [InlineData("flac:16:44100")]
+    public void A_lossless_rule_that_changes_nothing_leaves_the_file_as_it_is(string value)
+    {
+        CorruptionScannerContractTests.RequireFfmpeg();
+        string path = Tone("44.flac", "flac", "s16", 44100);
+        byte[] before = File.ReadAllBytes(path);
+        File.SetLastWriteTimeUtc(path, Pinned);
+        TrackFile file = new() { Path = path };
+
+        Converter("flac", value).TrackMetadata(new Artist(), file);
+
+        Assert.Equal(before, File.ReadAllBytes(path));
+        Assert.Equal(Pinned, File.GetLastWriteTimeUtc(path));
+    }
+
+    // A re-encode at the same settings can be byte-identical: a rewrite still moves the time.
+    private static readonly DateTime Pinned = new(2001, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
     // Only a custom rule: the Convert toggles stay off, so the rule alone decides.
     private static FFmpegConverter Converter(string key, string value, Logger? logger = null, ITagService? tags = null) => new(
