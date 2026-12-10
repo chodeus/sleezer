@@ -399,6 +399,31 @@ public class SlskdFolderVerdictTests
         Assert.Equal(matched, v.Matched);
     }
 
+    // A folder naming the artist under an alias takes one title, as one naming the artist does.
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData(new[] { "Salt Road" }, true)]
+    public void one_title_in_a_folder_naming_an_alias_matches(string[]? aliases, bool matched)
+    {
+        SlskdFolderVerdict v = JudgeLengths(@"Music\Salt Road\Singles", [("01 Glass Harbour.flac", null)],
+            GlassHarbourSingle(("Glass Harbour", 293_000)) with { Aliases = aliases?.ToList() });
+
+        Assert.Equal(matched, v.Matched);
+        if (!matched)
+            Assert.Contains("one track title, neither artist nor album named", v.Reasons);
+    }
+
+    // The album's title repeated back to back in a path is all taken out: "Harbour" left behind would pass for the alias.
+    [Fact]
+    public void an_album_title_repeated_in_the_path_is_all_taken_out_before_aliases()
+    {
+        SlskdFolderVerdict v = JudgeLengths(@"Music\Glass Harbour\Glass Harbour", [("01 Glass Harbour.flac", 250)],
+            GlassHarbourSingle(("Glass Harbour", 293_000)) with { Aliases = ["Harbour"] });
+
+        Assert.False(v.Matched);
+        Assert.Contains("artist named nowhere and titles only repeat the album's name: lengths not within 3s", v.Reasons);
+    }
+
     // An alias names the artist as whole words only: "Water" inside another artist's "Tidewater" names nobody.
     [Fact]
     public void an_alias_inside_another_artists_name_does_not_stand_in_for_the_artist()

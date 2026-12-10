@@ -694,8 +694,14 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
             return IsFuzzyArtistMatch(WithoutTitle(rawName, titleNorm), artistNorm, strictnessOffset);
         }
 
-        private static string WithoutTitle(string rawName, string titleNorm) =>
-            $" {NormalizeString(rawName)} ".Replace($" {titleNorm} ", " ", StringComparison.Ordinal).Trim();
+        private static string WithoutTitle(string rawName, string titleNorm)
+        {
+            string name = $" {NormalizeString(rawName)} ", title = $" {titleNorm} ";
+            // Each match takes the space the next one starts with: "Glass Harbour Glass Harbour" needs a second pass.
+            while (name.Contains(title, StringComparison.Ordinal))
+                name = name.Replace(title, " ", StringComparison.Ordinal);
+            return name.Trim();
+        }
 
         /// <summary>The unclaimed file a wanted title stands alone in, preferring one whose name ends with it; -1 when none.</summary>
         private static int PickTitleFile(

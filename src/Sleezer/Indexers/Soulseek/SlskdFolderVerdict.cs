@@ -98,14 +98,14 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
                 judgement.Reasons.Add(AlbumReason(judgement.AlbumMatch, isVolumeSearch));
         }
 
-        // Enough wanted titles in the file names can make the folder the album, however it is named. One title in a folder naming
-        // neither artist nor album is too weak ("Keep Dancing" in another artist's "Legs (Keep Dancing)"), unless the file names the artist or no artist was searched.
+        // Enough wanted titles in the file names can make the folder the album, however it is named. One title in a folder naming neither artist
+        // nor album is too weak ("Keep Dancing" in another artist's "Legs (Keep Dancing)"), unless a file name or an alias names the artist or no artist was searched.
         private static bool ApplyTitleEvidence(FolderJudgement judgement, TrackTitleEvidence evidence, string searchArtistNorm, SlskdSearchData searchData, Func<bool> aliasNamed)
         {
             if (evidence.Share < TrackEvidenceThreshold)
                 return false;
 
-            bool artistNamedNowhere = !judgement.ArtistMatch && !string.IsNullOrEmpty(searchArtistNorm) && !evidence.ArtistNamed;
+            bool artistNamedNowhere = !judgement.ArtistMatch && !string.IsNullOrEmpty(searchArtistNorm) && !evidence.ArtistNamed && !aliasNamed();
             if (artistNamedNowhere && evidence.Covered < 2 && !judgement.AlbumMatch)
             {
                 judgement.Reasons.Add("one track title, neither artist nor album named");
@@ -113,7 +113,7 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
             }
 
             // Another artist's song of the same name repeats the album's name too ("Tidewater - Glow" for Moonward's Glow): only the length can tell.
-            if (artistNamedNowhere && evidence.CoveredBeyondAlbum == 0 && !aliasNamed())
+            if (artistNamedNowhere && evidence.CoveredBeyondAlbum == 0)
             {
                 const int tolerance = SlskdReleaseTracks.UnnamedArtistToleranceSeconds;
                 if (SlskdReleaseTracks.TrackLengthMiss(evidence.Matches, searchData.Tracks?.Count ?? 0, searchData.TrackDurations, tolerance) is { } why)
