@@ -48,6 +48,11 @@ public sealed record SearchContext
 
     public string? SearchAlbum => NormalizedAlbum ?? Album;
 
+    // An alias this short ("DJ") names too much on its own: searches and the folder check skip it.
+    private const int MinAliasLength = 4;
+
+    public IEnumerable<string> UsableAliases => Aliases.Where(a => !string.IsNullOrWhiteSpace(a) && a.Length >= MinAliasLength);
+
     public bool IsVariousArtists => QueryType.HasFlag(QueryType.VariousArtists);
     public bool IsSelfTitled => QueryType.HasFlag(QueryType.SelfTitled);
     public bool IsShortName => QueryType.HasFlag(QueryType.ShortName);
@@ -105,7 +110,7 @@ public sealed record SearchQuery
         TargetVariantTypes = context.TargetVariantTypes,
         VariantAlbum = context.VariantAlbum,
         AlbumType = context.AlbumType,
-        Aliases = context.Aliases,
+        Aliases = [.. context.UsableAliases],
         SearchText = null
     };
 

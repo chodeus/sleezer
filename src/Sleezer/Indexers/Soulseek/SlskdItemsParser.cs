@@ -620,24 +620,18 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
         private static AudioFormat[] AudioCodecs(IEnumerable<SlskdFileData> files) =>
             [.. files.Select(CodecOf).Where(c => c != AudioFormat.Unknown).Distinct()];
 
-        /// <summary>
-        /// Maps wanted track titles onto the folder's files. Returns the files
-        /// in whose (track-number-stripped) filename a wanted title stands alone, the
-        /// number of DISTINCT wanted tracks covered, and the number of wanted
-        /// titles long enough to match on (the track-evidence denominator), whether a matched file names the artist
-        /// outside its title and track number, and how many covered titles are more than the album's own name.
-        /// </summary>
-        private static (List<SlskdFileData> MatchedFiles, int CoveredTracks, int WantedTitles, bool ArtistNamed, int CoveredBeyondAlbum) MatchWantedTrackFiles(
+        /// <summary>Maps wanted track titles onto the folder's audio files, one file per title; Track is the title's place in expectedTracks.</summary>
+        private static (List<(SlskdFileData File, int Track)> Matches, int CoveredTracks, int WantedTitles, bool ArtistNamed, int CoveredBeyondAlbum) MatchWantedTrackFiles(
             IEnumerable<SlskdFileData> files, List<string>? expectedTracks, IReadOnlyCollection<string>? targetVariantTypes = null, string? artistNorm = null, int strictnessOffset = 0, string? album = null)
         {
-            List<SlskdFileData> matched = [];
+            List<(SlskdFileData File, int Track)> matched = [];
             if (expectedTracks == null || expectedTracks.Count == 0)
                 return (matched, 0, 0, false, 0);
 
             // Raw title kept alongside the normalized one: normalization strips the
             // brackets a variant qualifier lives in ("(Radio Edit)").
-            List<(string Raw, string Norm, bool Qualified, (string[] Head, string[] Qualifier) Words)> titles = expectedTracks
-                .Select(t => (Raw: t, Norm: NormalizeString(t), Qualified: VariantQualifiers.HasVariantQualifier(t), Words: SlskdTitleMatch.TitleWords(t)))
+            List<(string Raw, int Track, string Norm, bool Qualified, (string[] Head, string[] Qualifier) Words)> titles = expectedTracks
+                .Select((t, i) => (Raw: t, Track: i, Norm: NormalizeString(t), Qualified: VariantQualifiers.HasVariantQualifier(t), Words: SlskdTitleMatch.TitleWords(t)))
                 // Three letters: "U.F.O." joins to "ufo".
                 .Where(t => t.Norm.Length >= 3)
                 .ToList();
@@ -658,8 +652,9 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
             if (named.Count == 0)
                 return (matched, 0, titles.Count, false, 0);
 
-            // A title whose head is the album's ("Glow (extended mix)" on Glow) only repeats what a folder named after the album says.
-            string[] albumHead = string.IsNullOrEmpty(album) ? [] : SlskdTitleMatch.TitleWords(album).Head;
+            // A title the album's name holds ("Glow (extended mix)" on "Glow EP") only repeats what a folder named after the album says.
+            (string[] albumHead, string[] albumQualifier) = SlskdTitleMatch.TitleWords(album ?? "");
+            string albumWords = string.Join(' ', albumHead.Concat(albumQualifier));
 
             // One-to-one: each title claims a DISTINCT file, longest title first,
             // so one filename can't satisfy overlapping titles ("Falling" vs
@@ -668,7 +663,7 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
             int covered = 0;
             int beyondAlbum = 0;
             bool artistNamed = false;
-            foreach ((string Raw, string Norm, bool Qualified, (string[] Head, string[] Qualifier) Words) title in titles.OrderByDescending(t => t.Norm.Length))
+            foreach ((string Raw, int Track, string Norm, bool Qualified, (string[] Head, string[] Qualifier) Words) title in titles.OrderByDescending(t => t.Norm.Length))
             {
                 int best = PickTitleFile(named, claimed, title.Raw, title.Qualified, title.Words, targetVariantTypes, raw => NamesArtistBesideTitle(raw, title.Norm, artistNorm, strictnessOffset));
                 if (best < 0)
@@ -676,11 +671,11 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
 
                 claimed.Add(best);
                 covered++;
-                if (!title.Words.Head.SequenceEqual(albumHead))
+                if (!ContainsWords(albumWords, string.Join(' ', title.Words.Head)))
                     beyondAlbum++;
                 artistNamed |= NamesArtistBesideTitle(named[best].Raw, title.Norm, artistNorm, strictnessOffset);
                 if (named[best].File.Filename != null)
-                    matched.Add(named[best].File);
+                    matched.Add((named[best].File, title.Track));
             }
 
             return (matched, covered, titles.Count, artistNamed, beyondAlbum);

@@ -309,15 +309,61 @@ public class SlskdFolderVerdictTests
     }
 
     [Theory]
-    [InlineData(null, 293_000)]
-    [InlineData(293, 0)]
-    public void a_missing_length_cannot_back_a_title_that_only_repeats_the_album(int? seconds, int releaseMs)
+    [InlineData(null, 293_000, "a file has no length")]
+    [InlineData(293, 0, "a track's length is unknown")]
+    public void a_missing_length_cannot_back_a_title_that_only_repeats_the_album(int? seconds, int releaseMs, string why)
     {
         SlskdFolderVerdict v = JudgeLengths(@"shared\Labels\Tidewater - Glass Harbour", [("01 Tidewater - Glass Harbour.flac", seconds)],
             GlassHarbourSingle(("Glass Harbour", releaseMs)));
 
         Assert.False(v.Matched);
-        Assert.Contains("artist named nowhere and titles only repeat the album's name: a file or track has no length", v.Reasons);
+        Assert.Contains("artist named nowhere and titles only repeat the album's name: " + why, v.Reasons);
+    }
+
+    // A release track without a title is in the lengths but not the titles: a title's place no longer finds its own length.
+    [Fact]
+    public void titles_and_lengths_that_do_not_line_up_give_no_length()
+    {
+        SlskdFolderVerdict v = JudgeLengths(@"shared\Labels\Tidewater - Glass Harbour", [("01 Tidewater - Glass Harbour.flac", 293)],
+            GlassHarbourSingle(("Glass Harbour", 293_000)) with { TrackDurations = [100_000, 293_000] });
+
+        Assert.False(v.Matched);
+        Assert.Contains("artist named nowhere and titles only repeat the album's name: a track's length is unknown", v.Reasons);
+    }
+
+    // Each file is held to its own title's track: the extended mix's length doesn't vouch for a file titled as the plain version.
+    [Theory]
+    [InlineData(361, false)]
+    [InlineData(181, true)]
+    public void a_file_is_held_to_the_length_of_the_track_whose_title_it_holds(int seconds, bool matched)
+    {
+        SlskdFolderVerdict v = JudgeLengths(@"shared\Labels\Tidewater - Glass Harbour", [("01 Tidewater - Glass Harbour.flac", seconds)],
+            GlassHarbourSingle(("Glass Harbour", 180_000), ("Glass Harbour (extended mix)", 360_000)));
+
+        Assert.Equal(matched, v.Matched);
+        Assert.Contains(matched ? "lengths within 3s, artist named nowhere" : "artist named nowhere and titles only repeat the album's name: lengths not within 3s", v.Reasons);
+    }
+
+    // The album's name holds the titles ("Glass Harbour" on "Glass Harbour EP"), so they still only repeat it.
+    [Fact]
+    public void titles_inside_a_longer_album_name_still_need_their_lengths()
+    {
+        SlskdFolderVerdict v = JudgeLengths(@"Music\Hardcore Singles", [("Tidewater - Glass Harbour.flac", 250), ("Tidewater - Glass Harbour (radio edit).flac", 199)],
+            GlassHarbourSingle(("Glass Harbour", 293_000), ("Glass Harbour (radio edit)", 210_000)) with { Album = "Glass Harbour EP" });
+
+        Assert.False(v.Matched);
+        Assert.Contains("artist named nowhere and titles only repeat the album's name: lengths not within 3s", v.Reasons);
+    }
+
+    // An alias that is a word of the album's name ("Harbour") names nobody in a folder named after the album.
+    [Fact]
+    public void an_alias_inside_the_album_name_does_not_stand_in_for_the_artist()
+    {
+        SlskdFolderVerdict v = JudgeLengths(@"shared\Labels\Tidewater - Glass Harbour", [("01 Tidewater - Glass Harbour.flac", 250)],
+            GlassHarbourSingle(("Glass Harbour", 293_000)) with { Aliases = ["Harbour"] });
+
+        Assert.False(v.Matched);
+        Assert.Contains("artist named nowhere and titles only repeat the album's name: lengths not within 3s", v.Reasons);
     }
 
     [Fact]
@@ -327,7 +373,7 @@ public class SlskdFolderVerdictTests
             GlassHarbourSingle(("Glass Harbour (extended mix)", 293_000), ("Glass Harbour (radio edit)", 210_000)));
 
         Assert.False(v.Matched);
-        Assert.Contains("artist named nowhere and titles only repeat the album's name: a file or track has no length", v.Reasons);
+        Assert.Contains("artist named nowhere and titles only repeat the album's name: a file has no length", v.Reasons);
     }
 
     // The artist under another of its names is named: the share keeps today's match, with no length needed.
@@ -353,11 +399,21 @@ public class SlskdFolderVerdictTests
         Assert.Equal(matched, v.Matched);
     }
 
-    // The aliases reach the parser through the search request's JSON.
+    // A remix credit in the album's brackets names the artist under its alias: the length isn't needed.
+    [Fact]
+    public void an_alias_credited_in_the_album_brackets_names_the_artist()
+    {
+        SlskdFolderVerdict v = JudgeLengths(@"Music\Glass Harbour - Salt Road Bootleg (2014)", [("01-01 - Glass Harbour - Salt Road Bootleg.mp3", null)],
+            GlassHarbourSingle(("Glass Harbour (Salt Road bootleg)", 293_000)) with { Album = "Glass Harbour (Salt Road bootleg)", Aliases = ["Salt Road"] });
+
+        Assert.True(v.Matched, string.Join("; ", v.Reasons));
+    }
+
+    // The aliases reach the parser through the search request's JSON, without the blank and short ones searches skip too.
     [Fact]
     public void the_artists_aliases_survive_the_search_request()
     {
-        SearchContext context = new("Moonward", "Glass Harbour", "2020", false, 1, ["Salt Road"], ["Glass Harbour"], new SlskdSettings(), []);
+        SearchContext context = new("Moonward", "Glass Harbour", "2020", false, 1, ["", "MW", "Salt Road"], ["Glass Harbour"], new SlskdSettings(), []);
         string json = JsonSerializer.Serialize(SearchQuery.FromContext(context).ToSearchData(1, null));
 
         Assert.Equal(["Salt Road"], SlskdSearchData.FromJson(json).Aliases);

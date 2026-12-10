@@ -72,31 +72,40 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
 
         /// <summary>The release's known track lengths in whole seconds, ascending.</summary>
         internal static List<int> ReleaseSeconds(IEnumerable<int> trackDurationsMs) =>
-            [.. trackDurationsMs.Where(ms => ms > 0).Select(ms => (int)Math.Round(ms / 1000.0)).Order()];
+            [.. trackDurationsMs.Where(ms => ms > 0).Select(Seconds).Order()];
+
+        private static int Seconds(int ms) => (int)Math.Round(ms / 1000.0);
 
         /// <summary>The lengths the peer reports for the files, ascending.</summary>
         internal static List<int> FileSeconds(IEnumerable<SlskdFileData> files) =>
             [.. files.Select(f => f.Length).OfType<int>().Where(s => s > 0).Order()];
 
-        /// <summary>Why the files' lengths can't back them, or null when each pairs with a release track within the tolerance, each track used once.</summary>
-        internal static string? LengthsUnpaired(IReadOnlyCollection<SlskdFileData> files, IReadOnlyList<int>? trackDurationsMs, int toleranceSeconds)
+        /// <summary>Why a file's length doesn't back the track whose title it holds, or null when each is within the tolerance.</summary>
+        internal static string? TrackLengthMiss(IEnumerable<(SlskdFileData File, int Track)> matches, int titleCount, IReadOnlyList<int>? trackDurationsMs, int toleranceSeconds)
         {
-            List<int> actual = FileSeconds(files);
-            List<int> expected = ReleaseSeconds(trackDurationsMs ?? []);
-            if (actual.Count < files.Count || expected.Count < actual.Count)
-                return "a file or track has no length";
+            // Titles skip a track without one and lengths don't: a title's place finds its length only when the counts agree.
+            IReadOnlyList<int> durationsMs = trackDurationsMs?.Count == titleCount ? trackDurationsMs : [];
+            foreach ((SlskdFileData file, int track) in matches)
+            {
+                if (file.Length is not > 0)
+                    return "a file has no length";
+                if (track >= durationsMs.Count || durationsMs[track] <= 0)
+                    return "a track's length is unknown";
+                if (Math.Abs(file.Length.Value - Seconds(durationsMs[track])) > toleranceSeconds)
+                    return $"lengths not within {toleranceSeconds}s";
+            }
 
-            return Paired(expected, actual, toleranceSeconds) < actual.Count ? $"lengths not within {toleranceSeconds}s" : null;
+            return null;
         }
 
         /// <summary>How many lengths pair within the tolerance, each used once. Both lists must be ascending.</summary>
-        internal static int Paired(List<int> expected, List<int> actual, int toleranceSeconds = LengthToleranceSeconds)
+        internal static int Paired(List<int> expected, List<int> actual)
         {
             int matched = 0;
             for (int e = 0, a = 0; e < expected.Count && a < actual.Count;)
             {
                 int diff = actual[a] - expected[e];
-                if (Math.Abs(diff) <= toleranceSeconds)
+                if (Math.Abs(diff) <= LengthToleranceSeconds)
                 {
                     matched++;
                     e++;
