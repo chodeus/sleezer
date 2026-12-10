@@ -72,9 +72,8 @@ public class SlskdCoherentSourceClassificationTests
     private static readonly SlskdItemsParser Parser = new(LogManager.GetLogger("tests"));
 
     private static IGrouping<string, SlskdFileData> Group(params string[] filenames) =>
-        filenames
-            .Select(f => new SlskdFileData(f, null, 16, 30_000_000, 300, ".flac", 44100, 0, false))
-            .GroupBy(f => SlskdTextProcessor.GetMergedDirectoryKey(f.Filename))
+        SlskdTextProcessor.GroupByRelease(filenames
+            .Select(f => new SlskdFileData(f, null, 16, 30_000_000, 300, ".flac", 44100, 0, false)))
             .Single();
 
     private static SlskdFolderData Folder(string path, string year = "") =>

@@ -31,6 +31,7 @@ Sleezer builds on Tubifarry and TrevTV's Deezer and Tidal plugins, and adds:
 * A release whose download failed sits out automatic searches for 1 h, then 6 h, then 24 h.
 * Albums arrive whole: a file slskd refuses never leaves a short import.
 * Mixed-codec folders judged codec by codec.
+* Multi-disc albums with named disc folders (`CD1 - Mixed by …`, `CD2 - …`) found as one release.
 * Optional Match Release Tracks check (one file per track, titles and lengths matched), and a `[Soulseek]` label and `SOURCE=soulseek` tag for custom formats.
 * A peer's private-chat check answered while you download from them.
 
@@ -240,7 +241,8 @@ Sleezer includes both the Slskd indexer and download client, so Lidarr can searc
 
 A few Slskd behaviours worth knowing, all born from live-log audits of real-world failure modes:
 
-* **Remix/variant qualifiers are hard boundaries.** A folder named `Song (Artist Remix)` will never match a search for the plain `Song`, and vice versa — same for `rework`, `bootleg`, `VIP`, `edit`, `instrumental`, `acapella`, and `karaoke`. Two releases that each *name* a remixer only match when those names agree; a generic qualifier (`Remixes` with nobody named) matches any remix release. Deluxe/remastered editions are unaffected.
+* **Remix/variant qualifiers are hard boundaries.** A folder named `Song (Artist Remix)` will never match a search for the plain `Song`, and vice versa — same for `rework`, `bootleg`, `VIP`, `edit`, `instrumental`, `acapella`, and `karaoke`. Two releases that each *name* a remixer only match when those names agree; a generic qualifier (`Remixes` with nobody named) matches any remix release. Deluxe/remastered editions are unaffected. A folder named after the artist is never read as a qualifier, so an artist called `Live` is not a live version.
+* **A multi-disc album is one result.** `Album\CD1` + `Album\CD2` subfolders always fold into `Album`, with any tracks in `Album` itself. Folders like `Album (CD1)` + `Album (CD2)` and named discs like `CD1 - Mixed by …` + `CD2 - …` are grouped too, when every disc from 1 up is there. One of those found alone, or next to other audio that may be another edition (a plain `Album` folder, or tracks in the album folder itself), stays a result of its own. So does a named disc whose name carries a version (`CD1 - Instrumentals`), so the remix check still sees it.
 * **Recently-failed sources sit out automatic searches on an escalating clock.** When a download fails ("File not shared.", remote cancel), that release is excluded from automatic grabs — one hour after a first failure, six after a second, a full day from the third — so a transiently busy peer retries quickly while a dead share stops being hammered. Interactive search still shows everything — a manual re-grab is deliberate.
 * **Failed grabs retry cleanly.** A re-grab after a failure tracks under a fresh download id, so a completed retry imports instead of being silently ignored by Lidarr's tracked-download cache (which permanently remembers the failed id until a restart).
 * **Downloads survive Lidarr restarts.** In-flight and completed Slskd transfers re-attach to their grabs after a restart — including multi-disc and retried grabs — so nothing sits finished in Slskd, invisible to Lidarr.

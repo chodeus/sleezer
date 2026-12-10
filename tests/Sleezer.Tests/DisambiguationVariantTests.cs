@@ -130,7 +130,7 @@ public class DisambiguationVariantTests
     private static SlskdFolderVerdict Judge(string folder, SlskdSearchData search)
     {
         List<SlskdFileData> files = [new SlskdFileData($@"{folder}\01 Lantern Song.flac", null, 16, 30_000_000, 210, ".flac", 44100, 0, false)];
-        return new SlskdItemsParser(LogManager.GetLogger("tests")).JudgeFolder(files.GroupBy(f => SlskdTextProcessor.GetMergedDirectoryKey(f.Filename)).Single(), search, null, 0);
+        return new SlskdItemsParser(LogManager.GetLogger("tests")).JudgeFolder(SlskdTextProcessor.GroupByRelease(files).Single(), search, null, 0);
     }
 
     [Fact]

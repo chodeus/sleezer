@@ -65,7 +65,7 @@ public class SlskdTrackLengthRankingTests
     private static int PriorityOf(List<SlskdFileData> files, List<int> releaseMs)
     {
         AlbumData album = Parser.CreateAlbumData(
-            files.GroupBy(f => SlskdTextProcessor.GetMergedDirectoryKey(f.Filename)).Single(),
+            SlskdTextProcessor.GroupByRelease(files).Single(),
             new SlskdSearchData("Muse", "The Resistance", Interactive: true, ExpandDirectory: false,
                 MinimumFiles: 1, MaximumFiles: null, TrackCount: 3, Tracks: [], TargetVariantTypes: null, AlbumType: "Album",
                 TrackDurations: releaseMs),

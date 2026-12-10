@@ -261,7 +261,7 @@ public class SlskdReleaseTracksTests
             expectedTrackCount: tracks.Length).MatchedSearchCriteria;
 
     private static IGrouping<string, SlskdFileData> Group(List<SlskdFileData> files) =>
-        files.GroupBy(f => SlskdTextProcessor.GetMergedDirectoryKey(f.Filename)).Single();
+        SlskdTextProcessor.GroupByRelease(files).Single();
 
     private static SlskdFolderData FolderData() =>
         new(Folder, "Moonward", "Glass Harbour", "", "peer", true, 1_000_000, 0, [], 0, 0, 0, [], 0);

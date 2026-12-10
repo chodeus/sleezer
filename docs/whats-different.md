@@ -20,6 +20,7 @@ Sleezer started as a merge of the plugins listed under [Credits](../README.md#cr
 | Unicode punctuation kept in the first query, and fallback queries cut the last letter off longer words | Punctuation normalised, whole words kept, and words split at apostrophes as peers index them |
 | A release whose download just failed only ranked lower | That release skips automatic searches for 1 h, then 6 h, then 24 h |
 | A folder could be checked by its track count only | Optional Match Release Tracks: one file per track, every matchable title in a file name, lengths within 8 s |
+| A multi-disc album whose disc folders carry names (`CD2 - Saturday`) was split into one result per disc, each too short to grab | Named disc folders of one album are one result when discs 1 to N are all there and no name carries a version (`CD1 - Instrumentals`) |
 | A folder of mixed codecs was advertised as its majority codec | A release claims a codec only when every file agrees; a mixed folder is judged codec by codec |
 | Soulseek results ended in `[WEB]` when the folder named no source, scoring like a store download | Optional `[Soulseek]` title label and `SOURCE=soulseek` tag, for custom formats |
 | A peer's private-chat check went unanswered | Answered, once per peer every 12 hours (Answer Peer Challenges) |
@@ -31,7 +32,7 @@ Store search covers Deezer, Qobuz, Tidal and Bandcamp.
 | Before | Sleezer |
 |---|---|
 | Whatever the store ranked first was grabbed | Checked against MusicBrainz: artist, title, track count, length |
-| Remix, live or extended versions could stand in for the album | Never cross-matched |
+| Remix, live or extended versions could stand in for the album | Never cross-matched; a folder named after the artist (`Live`) is no live version |
 | Reissues and same-titled albums confused | Year checked against every official release and the artist's other albums |
 | `Album (Remixes)` read by Lidarr as the wrong album | Titles built so Lidarr maps them to the searched album |
 | Rejections hidden | The reason shows in interactive search, and you can still grab it |

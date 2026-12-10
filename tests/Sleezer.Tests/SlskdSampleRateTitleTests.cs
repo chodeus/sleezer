@@ -51,13 +51,12 @@ public class SlskdSampleRateTitleTests
     public void a_folder_with_one_sample_rate_puts_it_in_the_title()
     {
         SlskdItemsParser parser = new(LogManager.GetLogger("tests"));
-        IGrouping<string, SlskdFileData> group = new[]
+        IGrouping<string, SlskdFileData> group = SlskdTextProcessor.GroupByRelease(new[]
             {
                 @"Music\Muse\The Resistance\01 Uprising.flac",
                 @"Music\Muse\The Resistance\02 Resistance.flac",
             }
-            .Select(f => new SlskdFileData(f, null, 24, 60_000_000, 300, ".flac", 96000, 0, false))
-            .GroupBy(f => SlskdTextProcessor.GetMergedDirectoryKey(f.Filename))
+            .Select(f => new SlskdFileData(f, null, 24, 60_000_000, 300, ".flac", 96000, 0, false)))
             .Single();
 
         AlbumData album = parser.CreateAlbumData(

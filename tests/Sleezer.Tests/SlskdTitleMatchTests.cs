@@ -205,7 +205,7 @@ public class SlskdTitleMatchTests
             new($@"{folder}\02 - Moonward - Glass Harbour - Salt Road.flac", null, 16, 30_000_000, 250, ".flac", 44100, 0, false),
         ];
         AlbumData album = Parser.CreateAlbumData(
-            files.GroupBy(f => SlskdTextProcessor.GetMergedDirectoryKey(f.Filename)).Single(),
+            SlskdTextProcessor.GroupByRelease(files).Single(),
             new SlskdSearchData("Moonward", "Tide", false, false, 1, null, TrackCount: 1, Tracks: ["Tide"], AlbumType: "Single"),
             new SlskdFolderData(folder, "Moonward", "Glass Harbour", "1999", "peer", true, 1_000_000, 0, [], 0, 0, 0, [], 0),
             new SlskdSettings(),
@@ -219,7 +219,7 @@ public class SlskdTitleMatchTests
     private static AlbumData Build(string folder, List<SlskdFileData> files, string album, List<string> tracks, string albumType,
         SlskdSettings settings, List<int>? durations = null) =>
         Parser.CreateAlbumData(
-            files.GroupBy(f => SlskdTextProcessor.GetMergedDirectoryKey(f.Filename)).Single(),
+            SlskdTextProcessor.GroupByRelease(files).Single(),
             new SlskdSearchData("Moonward", album, false, false, 1, null, TrackCount: tracks.Count, Tracks: tracks, AlbumType: albumType, TrackDurations: durations),
             new SlskdFolderData(folder, "Moonward", album, "2001", "peer", true, 1_000_000, 0, [], 0, 0, files.Count, [], 0),
             settings,

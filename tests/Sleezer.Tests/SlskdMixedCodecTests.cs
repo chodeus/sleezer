@@ -24,7 +24,7 @@ public class SlskdMixedCodecTests
     };
 
     private static IGrouping<string, SlskdFileData> Folder(string dir, params string[] names) =>
-        names.Select((n, i) => File(dir, n, i)).GroupBy(f => SlskdTextProcessor.GetMergedDirectoryKey(f.Filename)).Single();
+        SlskdTextProcessor.GroupByRelease(names.Select((n, i) => File(dir, n, i))).Single();
 
     private static AlbumData Release(string dir, int expectedTrackCount, params string[] names) =>
         Parser.CreateAlbumData(Folder(dir, names), AlbumSearch, new SlskdFolderData(dir, "", "", "", "peer", true, 1_000_000, 0, [], 0, 0, 0, [], 0), null, expectedTrackCount);
