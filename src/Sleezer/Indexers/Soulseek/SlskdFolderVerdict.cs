@@ -23,12 +23,8 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
             int strictnessOffset = settings?.MatchStrictness ?? 0;
             string searchArtistNorm = NormalizeString(searchData.Artist ?? "");
             string? fileArtist = IsFuzzyArtistMatch(NormalizeString(folder.Key), searchArtistNorm, strictnessOffset) ? null : searchArtistNorm;
-            TrackTitleEvidence EvidenceIn(IEnumerable<SlskdFileData> files)
-            {
-                (List<(SlskdFileData File, int Track)> matched, int covered, int wanted, bool artistNamed, int beyondAlbum) =
-                    MatchWantedTrackFiles(files, searchData.Tracks, searchData.TargetVariantTypes, fileArtist, strictnessOffset, searchData.Album);
-                return new(matched, covered, wanted, artistNamed, beyondAlbum);
-            }
+            TrackTitleEvidence EvidenceIn(IEnumerable<SlskdFileData> files) =>
+                MatchWantedTrackFiles(files, searchData.Tracks, searchData.TargetVariantTypes, fileArtist, strictnessOffset, searchData.Album);
 
             // A later step can reject the preferred codec (one title, Whole Albums Only): the next one is judged in its place.
             List<(FolderJudgement Judgement, TrackTitleEvidence Evidence)> judged = [];

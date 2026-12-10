@@ -621,12 +621,12 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
             [.. files.Select(CodecOf).Where(c => c != AudioFormat.Unknown).Distinct()];
 
         /// <summary>Maps wanted track titles onto the folder's audio files, one file per title; Track is the title's place in expectedTracks.</summary>
-        private static (List<(SlskdFileData File, int Track)> Matches, int CoveredTracks, int WantedTitles, bool ArtistNamed, int CoveredBeyondAlbum) MatchWantedTrackFiles(
+        private static TrackTitleEvidence MatchWantedTrackFiles(
             IEnumerable<SlskdFileData> files, List<string>? expectedTracks, IReadOnlyCollection<string>? targetVariantTypes = null, string? artistNorm = null, int strictnessOffset = 0, string? album = null)
         {
             List<(SlskdFileData File, int Track)> matched = [];
             if (expectedTracks == null || expectedTracks.Count == 0)
-                return (matched, 0, 0, false, 0);
+                return new(matched, 0, 0, false, 0);
 
             // Raw title kept alongside the normalized one: normalization strips the
             // brackets a variant qualifier lives in ("(Radio Edit)").
@@ -636,7 +636,7 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
                 .Where(t => t.Norm.Length >= 3)
                 .ToList();
             if (titles.Count == 0)
-                return (matched, 0, 0, false, 0);
+                return new(matched, 0, 0, false, 0);
 
             // Audio files only (a same-named .cue/.nfo must not outrank the track);
             // basename after normalizing backslashes (Path.* won't split them on Linux).
@@ -650,7 +650,7 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
                 .Where(x => x.Tokens.Count > 1)
                 .ToList();
             if (named.Count == 0)
-                return (matched, 0, titles.Count, false, 0);
+                return new(matched, 0, titles.Count, false, 0);
 
             // A title the album's name holds ("Glow (extended mix)" on "Glow EP") only repeats what a folder named after the album says.
             (string[] albumHead, string[] albumQualifier) = SlskdTitleMatch.TitleWords(album ?? "");
@@ -678,7 +678,7 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
                     matched.Add((named[best].File, title.Track));
             }
 
-            return (matched, covered, titles.Count, artistNamed, beyondAlbum);
+            return new(matched, covered, titles.Count, artistNamed, beyondAlbum);
         }
 
         private static string NameWithoutNumber(SlskdFileData file) =>
