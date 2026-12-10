@@ -8,6 +8,9 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
         // The Match Release Tracks help text in SlskdSettings quotes this value.
         internal const int LengthToleranceSeconds = 8;
 
+        // Where nothing names the artist and the titles only repeat the album's name, the length is the only evidence left.
+        internal const int UnnamedArtistToleranceSeconds = 3;
+
         /// <summary>Why the files are not the release's tracks, or null when count, titles and lengths all agree.</summary>
         internal static string? Mismatch(IReadOnlyCollection<SlskdFileData> audioFiles, int trackCount, int coveredTitles, int wantedTitles, IReadOnlyList<int>? trackDurationsMs)
         {
@@ -75,14 +78,25 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
         internal static List<int> FileSeconds(IEnumerable<SlskdFileData> files) =>
             [.. files.Select(f => f.Length).OfType<int>().Where(s => s > 0).Order()];
 
+        /// <summary>Why the files' lengths can't back them, or null when each pairs with a release track within the tolerance, each track used once.</summary>
+        internal static string? LengthsUnpaired(IReadOnlyCollection<SlskdFileData> files, IReadOnlyList<int>? trackDurationsMs, int toleranceSeconds)
+        {
+            List<int> actual = FileSeconds(files);
+            List<int> expected = ReleaseSeconds(trackDurationsMs ?? []);
+            if (actual.Count < files.Count || expected.Count < actual.Count)
+                return "a file or track has no length";
+
+            return Paired(expected, actual, toleranceSeconds) < actual.Count ? $"lengths not within {toleranceSeconds}s" : null;
+        }
+
         /// <summary>How many lengths pair within the tolerance, each used once. Both lists must be ascending.</summary>
-        internal static int Paired(List<int> expected, List<int> actual)
+        internal static int Paired(List<int> expected, List<int> actual, int toleranceSeconds = LengthToleranceSeconds)
         {
             int matched = 0;
             for (int e = 0, a = 0; e < expected.Count && a < actual.Count;)
             {
                 int diff = actual[a] - expected[e];
-                if (Math.Abs(diff) <= LengthToleranceSeconds)
+                if (Math.Abs(diff) <= toleranceSeconds)
                 {
                     matched++;
                     e++;
