@@ -59,17 +59,8 @@ internal sealed class ReleaseChoice
     /// <summary>Lidarr's identification of the download, held to <paramref name="albumRelease"/> when one is given.</summary>
     public List<LocalAlbumRelease> Identify(AlbumRelease? albumRelease)
     {
-        // Caller can pass null albumRelease to let Lidarr pick the best release
-        // from the album's release group based on track-count distance against
-        // the actual downloaded folder. Forcing a release here (the previous
-        // behaviour: monitored release, fall back to first) is the root cause
-        // of "missing tracks" failures when the download is a different
-        // edition/pressing than the monitored one (see CandidateService.cs:71
-        // — overrides.AlbumRelease causes "Release [...] was forced" and skips
-        // candidate selection). Leaving it null lets CandidateService rank
-        // every release of the album by track-count proximity (see line 137
-        // / 215 in CandidateService.cs) and pick the closest match. We
-        // preserve the monitored fallback for the IDENTIFY-FAILED case below.
+        // Null lets CandidateService rank every release by track count; a forced release skips that ranking
+        // ("Release [...] was forced"), and another pressing's download then misses tracks.
         Chosen = albumRelease;
         IdentificationOverrides overrides = new()
         {
@@ -97,12 +88,7 @@ internal sealed class ReleaseChoice
         // Before the monitored fallback: a pin, the caller or a digital source chose the release, so it can't be picked again.
         _lidarrPicked = Chosen == null;
 
-        // Fallback: if the unconstrained Identify call found no release within
-        // confidence (e.g. genuinely ambiguous metadata) and the caller didn't
-        // pick one for us, retry constrained to the monitored release. This
-        // preserves the pre-fix behaviour for the edge case where track-count
-        // matching can't disambiguate, while still letting the common case
-        // benefit from CandidateService's track-count ranking.
+        // Nothing within confidence and nothing chosen: identify again held to one release.
         // A release the fingerprint hears whole is a match whatever its distance.
         if (Chosen == null && !releases.Any(r =>
                 (Confidence(r) <= _confidenceThreshold && r.TrackMapping != null) || WholeDownloadTags.HeardWhole(r.TrackMapping, verdictOf)))
