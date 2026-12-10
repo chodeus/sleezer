@@ -31,6 +31,44 @@ public partial class ConversionRuleKeyTests
         Assert.Equal(matches, Saved(key).Matches(format, 1411, bitDepth));
     }
 
+    // Filters after the format match when any one does; from 8000 up a value is a sample rate, for lossy files too.
+    [Theory]
+    [InlineData("flac:24:>48000", AudioFormat.FLAC, 24, 44100, true)]
+    [InlineData("flac:24:>48000", AudioFormat.FLAC, 16, 96000, true)]
+    [InlineData("flac:24:>48000", AudioFormat.FLAC, 16, 48000, false)]
+    [InlineData("flac:>48000", AudioFormat.FLAC, 24, 44100, false)]
+    [InlineData("flac:>48000", AudioFormat.FLAC, 24, null, false)]
+    [InlineData("flac>=88200", AudioFormat.FLAC, 16, 88200, true)]
+    [InlineData("flac:=24", AudioFormat.FLAC, 24, 44100, true)]
+    [InlineData("mp3:>44100", AudioFormat.MP3, null, 48000, true)]
+    [InlineData("mp3:>44100", AudioFormat.MP3, null, 44100, false)]
+    public void A_key_filters_on_any_of_its_bit_depth_bitrate_and_sample_rate_filters(string key, AudioFormat format, int? bitDepth, int? sampleRate, bool matches)
+    {
+        Assert.Equal(matches, Saved(key).Matches(format, 320, bitDepth, sampleRate));
+    }
+
+    // Lidarr keeps a tag's label lowercased: a whole rule fits, and a format tag or no-conversion covers every file.
+    [Theory]
+    [InlineData("flac:24:>48000->flac:16:44100", AudioFormat.FLAC, 24, true)]
+    [InlineData("flac:24:>48000->flac:16:44100", AudioFormat.FLAC, 16, false)]
+    [InlineData("mp3-320", AudioFormat.WAV, 16, true)]
+    [InlineData("no-conversion", AudioFormat.MP3, null, true)]
+    public void An_artist_tag_is_a_rule_whose_key_fits_its_files(string label, AudioFormat format, int? bitDepth, bool matches)
+    {
+        Assert.True(RuleParser.TryParseArtistTag(label, out ConversionRule rule));
+        Assert.True(rule.IsArtistRule);
+        Assert.Equal(matches, rule.Matches(format, 320, bitDepth, 44100));
+    }
+
+    [Theory]
+    [InlineData("flac:24->")]
+    [InlineData("->flac:16")]
+    [InlineData("flac:24->flac:16:44000")]
+    public void An_artist_tag_holding_a_malformed_rule_is_no_rule(string label)
+    {
+        Assert.False(RuleParser.TryParseArtistTag(label, out _));
+    }
+
     [Fact]
     public void A_lossless_filter_ignores_the_bitrate()
     {
@@ -77,8 +115,9 @@ public partial class ConversionRuleKeyTests
     [InlineData("all>16")]
     [InlineData("lossy>=256")]
     [InlineData("flac::24")]
-    [InlineData("flac:=24")]
     [InlineData("flac:")]
+    [InlineData("flac:24:")]
+    [InlineData("lossless:>48000")]
     [InlineData("flac24")]
     [InlineData("unknown")]
     [InlineData("5")]
@@ -91,6 +130,7 @@ public partial class ConversionRuleKeyTests
     public void A_lossless_key_filtering_past_any_bit_depth_is_refused()
     {
         Assert.False(RuleParser.TryParseRule("flac>=900", "mp3:320", out _));
+        Assert.False(RuleParser.TryParseRule("flac:24:>=900", "mp3:320", out _));
     }
 
     [Fact]

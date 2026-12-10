@@ -103,6 +103,21 @@ internal sealed class FakeDownloadHistoryService : IDownloadHistoryService
     public DownloadHistory GetLatestGrab(string downloadId) => throw new NotSupportedException();
 }
 
+// The artist's tags by id, 1 up: GetTag(1) is the first label.
+internal sealed class FakeTagService(params string[] labels) : NzbDrone.Core.Tags.ITagService
+{
+    public HashSet<int> Ids => [.. Enumerable.Range(1, labels.Length)];
+
+    public NzbDrone.Core.Tags.Tag GetTag(int tagId) => new() { Id = tagId, Label = labels[tagId - 1] };
+    public NzbDrone.Core.Tags.Tag GetTag(string tag) => throw new NotSupportedException();
+    public NzbDrone.Core.Tags.TagDetails Details(int tagId) => throw new NotSupportedException();
+    public List<NzbDrone.Core.Tags.TagDetails> Details() => throw new NotSupportedException();
+    public List<NzbDrone.Core.Tags.Tag> All() => throw new NotSupportedException();
+    public NzbDrone.Core.Tags.Tag Add(NzbDrone.Core.Tags.Tag tag) => throw new NotSupportedException();
+    public NzbDrone.Core.Tags.Tag Update(NzbDrone.Core.Tags.Tag tag) => throw new NotSupportedException();
+    public void Delete(int tagId) => throw new NotSupportedException();
+}
+
 internal sealed class FakeEventAggregator : IEventAggregator
 {
     public void PublishEvent<TEvent>(TEvent @event)

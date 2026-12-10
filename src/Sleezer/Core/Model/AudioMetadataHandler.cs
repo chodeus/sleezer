@@ -284,11 +284,12 @@ namespace NzbDrone.Plugin.Sleezer.Core.Model
         /// <param name="audioFormat">Target audio format</param>
         /// <param name="targetBitrate">Optional target bitrate in kbps</param>
         /// <returns>True if conversion succeeded, false otherwise</returns>
-        public async Task<bool> TryConvertToFormatAsync(AudioFormat audioFormat, int? targetBitrate = null, int? targetBitDepth = null, bool useCBR = false)
+        public async Task<bool> TryConvertToFormatAsync(AudioFormat audioFormat, int? targetBitrate = null, int? targetBitDepth = null, bool useCBR = false, int? targetSampleRate = null)
         {
             _logger?.Trace($"Converting {Path.GetFileName(TrackPath)} to {audioFormat}" +
                           (targetBitrate.HasValue ? $" at {targetBitrate}kbps" :
-                           targetBitDepth.HasValue ? $" at {targetBitDepth}-bit" : ""));
+                           targetBitDepth.HasValue ? $" at {targetBitDepth}-bit" : "") +
+                          (targetSampleRate.HasValue ? $" {targetSampleRate} Hz" : ""));
 
             if (!CheckFFmpegInstalled())
                 return false;
@@ -367,6 +368,9 @@ namespace NzbDrone.Plugin.Sleezer.Core.Model
 
                     _logger?.Trace($"Applied bit depth parameters for {audioFormat}: {targetBitDepth}-bit ({string.Join(", ", bitDepthParams)})");
                 }
+
+                if (targetSampleRate is int sampleRate && !AudioFormatHelper.IsLossyTarget(audioFormat))
+                    conversion.AddParameter($"-ar {sampleRate}");
 
                 _logger?.Trace($"Starting FFmpeg conversion");
                 await conversion.Start();

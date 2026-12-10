@@ -1,5 +1,6 @@
 using NLog;
 using NLog.Targets;
+using NzbDrone.Core.Datastore;
 using NzbDrone.Core.Extras.Metadata;
 using NzbDrone.Core.MediaFiles;
 using NzbDrone.Core.Music;
@@ -197,21 +198,70 @@ public sealed class FFmpegConverterLiveTests : IDisposable
         Assert.Equal(before, File.ReadAllBytes(path));
     }
 
+    [Theory]
+    [InlineData("flac:24:>48000", "flac:16:44100", 16, 44100)]
+    [InlineData("flac:>48000", "flac:44100", 24, 44100)]
+    [InlineData("flac", "flac:48000", 24, 48000)]
+    public void A_sample_rate_value_resamples_a_96_khz_flac_and_keeps_an_unnamed_bit_depth(string key, string value, int bits, int rate)
+    {
+        CorruptionScannerContractTests.RequireFfmpeg();
+        TrackFile file = new() { Path = Tone("96.flac", "flac", "s32", 96000) };
+
+        Converter(key, value).TrackMetadata(new Artist(), file);
+
+        Assert.Equal(".flac", Path.GetExtension(file.Path));
+        Assert.Equal(bits, Stream(file.Path, "bits_per_raw_sample"));
+        Assert.Equal(rate, Stream(file.Path, "sample_rate"));
+    }
+
+    // 48 kHz caps at the file's 44.1, which it already is: nothing to convert, so the file isn't rewritten.
+    [Fact]
+    public void A_sample_rate_above_the_files_own_leaves_it_as_it_is()
+    {
+        CorruptionScannerContractTests.RequireFfmpeg();
+        string path = Tone("44.flac", "flac", "s16", 44100);
+        byte[] before = File.ReadAllBytes(path);
+        TrackFile file = new() { Path = path };
+
+        Converter("flac", "flac:48000").TrackMetadata(new Artist(), file);
+
+        Assert.Equal(path, file.Path);
+        Assert.Equal(before, File.ReadAllBytes(path));
+    }
+
+    // A tag holding a whole rule applies to the artist's files that fit its Key; no-conversion beats it from any place in the list.
+    [Theory]
+    [InlineData(new[] { "favourite", "flac:24:>48000->flac:16:44100" }, 16, 44100)]
+    [InlineData(new[] { "flac:24:>48000->flac:16:44100", "no-conversion" }, 24, 96000)]
+    [InlineData(new[] { "flac:16->flac:16:44100" }, 24, 96000)]
+    public void An_artist_tag_holding_a_rule_converts_the_files_its_key_fits(string[] tags, int bits, int rate)
+    {
+        CorruptionScannerContractTests.RequireFfmpeg();
+        FakeTagService tagService = new(tags);
+        Artist artist = new() { Tags = tagService.Ids };
+        TrackFile file = new() { Path = Tone("96.flac", "flac", "s32", 96000), Artist = new LazyLoaded<Artist>(artist) };
+
+        Converter("wav", "flac", tags: tagService).TrackMetadata(artist, file);
+
+        Assert.Equal(bits, Stream(file.Path, "bits_per_raw_sample"));
+        Assert.Equal(rate, Stream(file.Path, "sample_rate"));
+    }
+
     // Only a custom rule: the Convert toggles stay off, so the rule alone decides.
-    private static FFmpegConverter Converter(string key, string value, Logger? logger = null) => new(
+    private static FFmpegConverter Converter(string key, string value, Logger? logger = null, ITagService? tags = null) => new(
         logger ?? LogManager.GetLogger(nameof(FFmpegConverterLiveTests)),
-        new Lazy<ITagService>(() => throw new InvalidOperationException("the artist has no tags")),
+        new Lazy<ITagService>(() => tags ?? throw new InvalidOperationException("the artist has no tags")),
         new Lazy<IMediaFileService>(() => throw new InvalidOperationException("an import's file is not saved yet")))
     {
         Definition = new MetadataDefinition { Settings = new FFmpegSettings { CustomConversion = [new(key, value)] } }
     };
 
-    // 48 kHz, so a conversion that resamples to 44.1 kHz shows.
-    private string Tone(string name, string codec, string? sampleFormat = null)
+    // 48 kHz by default, so a conversion that resamples to 44.1 kHz shows.
+    private string Tone(string name, string codec, string? sampleFormat = null, int rate = 48000)
     {
         string path = Path.Combine(_dir, name);
         string[] format = sampleFormat == null ? [] : ["-sample_fmt", sampleFormat];
-        CorruptionScannerContractTests.Ffmpeg(["-f", "lavfi", "-i", "sine=frequency=440:duration=0.5", "-ar", "48000", "-c:a", codec, .. format, path]);
+        CorruptionScannerContractTests.Ffmpeg(["-f", "lavfi", "-i", "sine=frequency=440:duration=0.5", "-ar", rate.ToString(System.Globalization.CultureInfo.InvariantCulture), "-c:a", codec, .. format, path]);
         return path;
     }
 
