@@ -384,7 +384,6 @@ namespace NzbDrone.Plugin.Sleezer.Core.Model
                 if (!File.Exists(tempOutputPath) || new FileInfo(tempOutputPath).Length < 1024)
                 {
                     _logger?.Error("FFmpeg convert: output {Path} is missing or too small after conversion ({Format} target). Leaving original in place.", tempOutputPath, audioFormat);
-                    DiscardTempOutput(tempOutputPath);
                     return false;
                 }
 
@@ -396,7 +395,6 @@ namespace NzbDrone.Plugin.Sleezer.Core.Model
                 if (problem is not null)
                 {
                     _logger?.Error("FFmpeg convert: output {Path} failed post-conversion decode — {Reason}. Leaving original in place.", tempOutputPath, problem);
-                    DiscardTempOutput(tempOutputPath);
                     return false;
                 }
 
@@ -430,12 +428,15 @@ namespace NzbDrone.Plugin.Sleezer.Core.Model
             catch (Exception ex)
             {
                 _logger?.Error(ex, $"Failed to convert file to {audioFormat}: {TrackPath}");
-                DiscardTempOutput(tempOutputPath);
                 return false;
+            }
+            finally
+            {
+                DiscardTempOutput(tempOutputPath);
             }
         }
 
-        // The output sits beside the track, where Lidarr's disk scan would read a leftover as another audio file.
+        // A no-op once the output is moved into place; a leftover beside the track would be read as another audio file.
         private void DiscardTempOutput(string? tempOutputPath)
         {
             if (tempOutputPath == null)
@@ -527,8 +528,11 @@ namespace NzbDrone.Plugin.Sleezer.Core.Model
             catch (Exception ex)
             {
                 _logger?.Error(ex, $"Failed to extract audio from video: {TrackPath}");
-                DiscardTempOutput(tempOutputPath);
                 return false;
+            }
+            finally
+            {
+                DiscardTempOutput(tempOutputPath);
             }
         }
 
