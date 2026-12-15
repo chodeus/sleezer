@@ -82,6 +82,7 @@ public static partial class RecordingVerdict
             (fitsWanted && Key(WithoutUnheardCut(t.Title)) == wantedSong) ||
             (SongTitles.Same(t.Title, wanted.Title, Key) && !OtherVersion(t)) ||
             (fitsWanted && Within(t.DurationMs, (int)fileDuration.TotalMilliseconds, FitsWantedMs) && SongTitles.Reissue(t.Title, wanted.Title, Key)) ||
+            (fitsWanted && Within(t.DurationMs, wanted.DurationMs, FitsWantedMs) && SongTitles.SubtitledCut(t.Title, wanted.Title, Key)) ||
             (fitsWanted && SongTitles.PlainForRemix(t.Title, wanted.Title, Key) && Within(t.DurationMs, wanted.DurationMs, FitsWantedMs)) ||
             (fitsWanted && Key(WithoutRemixersEdit(t.Title)) == wantedRemix && Within(t.DurationMs, wanted.DurationMs, FitsWantedMs)) ||
             (cleanCut && Key(WithoutCleanCut(t.Title)) == wantedSong && Within(t.DurationMs, wanted.DurationMs, FitsWantedMs) &&

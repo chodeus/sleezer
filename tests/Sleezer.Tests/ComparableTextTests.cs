@@ -58,6 +58,17 @@ public class ComparableTextTests
         Assert.Equal(matches, FolderMatches(folder, artist, album));
     }
 
+    // A Windows share stores "X>Y" as "X_Y"; a Linux share keeps the mark, and an alphabet folder ("X\") stays a word of its own.
+    [Theory]
+    [InlineData(@"Music\X_Y\Lantern Song", "X>Y", "Lantern Song", true)]
+    [InlineData(@"Music\X\X_Y\Lantern Song", "X>Y", "Lantern Song", true)]
+    [InlineData(@"Music\X>Y\Lantern Song", "X>Y", "Lantern Song", true)]
+    [InlineData(@"Music\X_Z\Lantern Song", "X>Y", "Lantern Song", false)]
+    public void an_artist_name_holding_a_mark_windows_cant_store_matches_the_shares_underscore(string folder, string artist, string album, bool matches)
+    {
+        Assert.Equal(matches, FolderMatches(folder, artist, album));
+    }
+
     [Fact]
     public void a_short_name_of_several_words_matches_when_the_folder_holds_them_in_order()
     {

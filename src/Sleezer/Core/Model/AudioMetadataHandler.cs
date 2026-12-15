@@ -310,10 +310,11 @@ namespace NzbDrone.Plugin.Sleezer.Core.Model
             if (!BaseConversionParameters.ContainsKey(audioFormat))
                 return false;
 
+            string? tempOutputPath = null;
             try
             {
                 string finalOutputPath = Path.ChangeExtension(TrackPath, AudioFormatHelper.GetFileExtensionForFormat(audioFormat));
-                string tempOutputPath = FfmpegPaths.TempOutput(TrackPath, $".converted{AudioFormatHelper.GetFileExtensionForFormat(audioFormat)}");
+                tempOutputPath = FfmpegPaths.TempOutput(TrackPath, $".converted{AudioFormatHelper.GetFileExtensionForFormat(audioFormat)}");
 
                 if (File.Exists(tempOutputPath))
                     File.Delete(tempOutputPath);
@@ -383,8 +384,7 @@ namespace NzbDrone.Plugin.Sleezer.Core.Model
                 if (!File.Exists(tempOutputPath) || new FileInfo(tempOutputPath).Length < 1024)
                 {
                     _logger?.Error("FFmpeg convert: output {Path} is missing or too small after conversion ({Format} target). Leaving original in place.", tempOutputPath, audioFormat);
-                    if (File.Exists(tempOutputPath))
-                        try { File.Delete(tempOutputPath); } catch (Exception delEx) { _logger?.Trace(delEx, "Could not delete bad temp output {Path}", tempOutputPath); }
+                    DiscardTempOutput(tempOutputPath);
                     return false;
                 }
 
@@ -396,7 +396,7 @@ namespace NzbDrone.Plugin.Sleezer.Core.Model
                 if (problem is not null)
                 {
                     _logger?.Error("FFmpeg convert: output {Path} failed post-conversion decode — {Reason}. Leaving original in place.", tempOutputPath, problem);
-                    try { File.Delete(tempOutputPath); } catch (Exception delEx) { _logger?.Trace(delEx, "Could not delete bad temp output {Path}", tempOutputPath); }
+                    DiscardTempOutput(tempOutputPath);
                     return false;
                 }
 
@@ -430,7 +430,25 @@ namespace NzbDrone.Plugin.Sleezer.Core.Model
             catch (Exception ex)
             {
                 _logger?.Error(ex, $"Failed to convert file to {audioFormat}: {TrackPath}");
+                DiscardTempOutput(tempOutputPath);
                 return false;
+            }
+        }
+
+        // The output sits beside the track, where Lidarr's disk scan would read a leftover as another audio file.
+        private void DiscardTempOutput(string? tempOutputPath)
+        {
+            if (tempOutputPath == null)
+                return;
+
+            try
+            {
+                if (!FfmpegPaths.DiscardTempOutput(TrackPath, tempOutputPath))
+                    _logger?.Error("FFmpeg: kept {Output}: {Track} is gone and this holds its only copy; rename it to restore the track", tempOutputPath, TrackPath);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _logger?.Warn(ex, "FFmpeg: could not delete the unfinished output {Path}; delete it by hand, or Lidarr's disk scan reads it as another audio file", tempOutputPath);
             }
         }
 
@@ -470,6 +488,7 @@ namespace NzbDrone.Plugin.Sleezer.Core.Model
 
             _logger?.Trace($"Extracting audio from video file: {Path.GetFileName(TrackPath)}");
 
+            string? tempOutputPath = null;
             try
             {
                 using FfmpegInput input = FfmpegPaths.Input(TrackPath);
@@ -484,7 +503,7 @@ namespace NzbDrone.Plugin.Sleezer.Core.Model
 
                 string codec = audioStream.Codec.ToLower();
                 string finalOutputPath = Path.ChangeExtension(TrackPath, AudioFormatHelper.GetFileExtensionForCodec(codec));
-                string tempOutputPath = FfmpegPaths.TempOutput(TrackPath, $".extracted{AudioFormatHelper.GetFileExtensionForCodec(codec)}");
+                tempOutputPath = FfmpegPaths.TempOutput(TrackPath, $".extracted{AudioFormatHelper.GetFileExtensionForCodec(codec)}");
 
                 if (File.Exists(tempOutputPath))
                     File.Delete(tempOutputPath);
@@ -508,6 +527,7 @@ namespace NzbDrone.Plugin.Sleezer.Core.Model
             catch (Exception ex)
             {
                 _logger?.Error(ex, $"Failed to extract audio from video: {TrackPath}");
+                DiscardTempOutput(tempOutputPath);
                 return false;
             }
         }

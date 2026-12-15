@@ -376,8 +376,8 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
         }
 
         /// <summary>NormalizeString's words with the stop words kept.</summary>
-        // Path separators split words like any other mark (ComparableText), so path components stay apart.
-        internal static string NormalizeWords(string input) => ComparableText.Of(input);
+        // A Windows share stores "T>I" as "T_I": both read as its "_".
+        internal static string NormalizeWords(string input) => ComparableText.Of(WindowsUnstorableRegex().Replace(input, "_"));
 
         /// <summary>True for a word NormalizeString drops as a stop word.</summary>
         internal static bool IsStopWord(string word) => RemoveWordsRegex().Replace(word, string.Empty).Length == 0;
@@ -957,5 +957,9 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
 
         [GeneratedRegex(@"\s+", RegexOptions.Compiled)]
         private static partial Regex ReduceWhitespaceRegex();
+
+        // Not TidalPathSanitizer's set: NormalizeWords reads whole paths, whose "/" and "\" must keep splitting.
+        [GeneratedRegex(@"[<>:""|?*]")]
+        private static partial Regex WindowsUnstorableRegex();
     }
 }

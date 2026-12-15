@@ -46,6 +46,18 @@ public static class FfmpegPaths
         string key = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(trackPath)))[..16].ToLowerInvariant();
         return Path.Combine(folder, $"sleezer-{key}{suffix}");
     }
+
+    /// <summary>Deletes a failed attempt's temporary output; false when the track is gone and the output holds its only copy.</summary>
+    public static bool DiscardTempOutput(string trackPath, string tempOutputPath)
+    {
+        if (!File.Exists(tempOutputPath))
+            return true;
+        if (!File.Exists(trackPath))
+            return false;
+
+        File.Delete(tempOutputPath);
+        return true;
+    }
 }
 
 /// <summary>A path for ffmpeg to read; disposing removes the link made for it, if any.</summary>

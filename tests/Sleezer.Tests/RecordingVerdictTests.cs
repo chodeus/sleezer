@@ -446,6 +446,20 @@ public class RecordingVerdictTests
             Resolve(new[] { OtherId }, Wanted(wantedTitle, seconds: wantedSeconds), Timed((OtherId, knownTitle, knownSeconds)), fileSeconds));
     }
 
+    // A subtitle beside the same cut is one recording filed twice: only when the named recording and the file both sit at the wanted length.
+    [Theory]
+    [InlineData("L.N.T. (radio mix)", 257, 257, FingerprintVerdict.Unverifiable)]
+    [InlineData("Ember (radio mix)", 257, 257, FingerprintVerdict.Mismatch)]
+    [InlineData("L.N.T. (club mix)", 257, 257, FingerprintVerdict.Mismatch)]
+    [InlineData("L.N.T. (Embers Over Fernhill) - Radio Mix", 257, 257, FingerprintVerdict.Mismatch)]
+    [InlineData("L.N.T. (radio mix)", 261, 257, FingerprintVerdict.Mismatch)]
+    [InlineData("L.N.T. (radio mix)", 257, 270, FingerprintVerdict.Mismatch)]
+    public void A_subtitle_beside_the_same_cut_defers_only_at_the_wanted_length(string knownTitle, int knownSeconds, int fileSeconds, FingerprintVerdict expected)
+    {
+        Assert.Equal(expected,
+            Resolve(new[] { OtherId }, Wanted("L.N.T. (Lanterns Near Tidewater) - Radio Mix", seconds: 257), Timed((OtherId, knownTitle, knownSeconds)), fileSeconds));
+    }
+
     // A reissue's title on a file of the wanted length is the wanted take.
     [Theory]
     [InlineData("Lantern Song", "Lantern Song - 2011 Remaster")]

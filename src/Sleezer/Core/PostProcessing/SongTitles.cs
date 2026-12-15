@@ -58,6 +58,17 @@ public static partial class SongTitles
         return !wordsA.SetEquals(wordsB) && wordsA.Concat(wordsB).Except(wordsA.Intersect(wordsB)).All(w => ReissueWords.Contains(w) || YearRegex().IsMatch(w));
     }
 
+    /// <summary>One cut under titles that differ at most by a subtitle on one side: "Song (A Subtitle) - Radio Mix" and "Song (Radio Mix)". Its caller checks the lengths.</summary>
+    public static bool SubtitledCut(string? heard, string? wanted, Func<string?, string> comparable)
+    {
+        (string a, string b) = WithoutOnePrefix(heard, wanted);
+        if (!SameBase(a, b, comparable))
+            return false;
+
+        HashSet<string> cutA = CutWords(a), cutB = CutWords(b);
+        return cutA.SetEquals(cutB) && (cutA.SetEquals(Words(Qualifier(a))) || cutB.SetEquals(Words(Qualifier(b))));
+    }
+
     /// <summary>A plain title against a wanted remix or cut of it: AcoustID files remixes and cuts under the original.</summary>
     public static bool PlainForRemix(string? heard, string? wanted, Func<string?, string> comparable) =>
         Qualifier(Unframed(heard)).Length == 0 && OriginalForRemix(heard, wanted, comparable);
@@ -129,6 +140,10 @@ public static partial class SongTitles
 
     private static string Qualifier(string title) =>
         string.Join(" ", BracketRegex().Matches(title).Select(m => m.Value[1..^1]).Append(DashSuffixRegex().Match(title).Value)).Trim(' ', '-', '–', '—');
+
+    // The qualifier's words without its subtitle brackets.
+    private static HashSet<string> CutWords(string title) =>
+        Words(string.Join(" ", BracketRegex().Matches(title).Select(m => m.Value[1..^1]).Where(q => !IsSubtitle($"({q})", Words(q))).Append(DashSuffixRegex().Match(title).Value)));
 
     private static HashSet<string> Words(string qualifier) =>
         new(ComparableText.Of(qualifier).Split(' ', StringSplitOptions.RemoveEmptyEntries), StringComparer.Ordinal);
