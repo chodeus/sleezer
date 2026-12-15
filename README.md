@@ -69,6 +69,17 @@ Every change in detail: [What Sleezer changes](docs/whats-different.md).
 2. Paste `https://github.com/chodeus/sleezer` into the GitHub URL box and click **Install**.
 3. Restart Lidarr when prompted.
 
+> ⚠️ **Don't install Sleezer and Tubifarry together.** Sleezer is built from Tubifarry, so the two plugins share class names. With both installed, Lidarr can't load its indexers, download clients or import lists, and its pages fail with errors. Uninstall one and restart Lidarr; if the Plugins page won't load, delete the `plugins/TypNull/Tubifarry` folder in Lidarr's config folder instead.
+
+**Coming from Tubifarry?** Back up Lidarr (`System -> Backup`), uninstall Tubifarry, restart, then install Sleezer and restart again. Most settings carry over: the Slskd and SubSonic indexers and download clients, the import lists, the metadata sources, Search Sniper, Queue Cleaner and Playlist Export. Set these again:
+
+* Codec Tinker's conversion rules, in Sleezer's **FFmpeg** entry
+* the Slskd download client's timeout, now in minutes
+* Search Sniper's recent-release days
+* lyrics, in Sleezer's **Lyrics** entry
+
+Entries for sources Sleezer doesn't have (YouTube, Spotify, Lucida and the rest) stay hidden in Lidarr's database and come back if Tubifarry is reinstalled.
+
 ### Deezer Setup 🎧
 
 Sleezer talks to Deezer directly using the `DeezNET` library.
