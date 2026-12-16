@@ -22,7 +22,7 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
             // A folder that names the artist needs no artist from the file names, and its file choice stays as it was.
             int strictnessOffset = settings?.MatchStrictness ?? 0;
             string[] artistSpellings = ArtistSpellings(searchData.Artist);
-            string[]? fileArtist = IsFuzzyArtistMatch(NormalizeString(folder.Key), artistSpellings, strictnessOffset) ? null : artistSpellings;
+            string[]? fileArtist = NamesArtist(folder.Key, NormalizeString(folder.Key), artistSpellings, strictnessOffset) ? null : artistSpellings;
             TrackTitleEvidence EvidenceIn(IEnumerable<SlskdFileData> files) =>
                 MatchWantedTrackFiles(files, searchData.Tracks, searchData.TargetVariantTypes, fileArtist, strictnessOffset, searchData.Album);
 
@@ -69,7 +69,7 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
             bool isVolumeSearch = !string.IsNullOrEmpty(searchData.Album) && VolumeKeywordRegex().Match(searchData.Album).Success;
 
             (judgement.AlbumMatch, string albumSearched) = AlbumNamed(directoryKey, dirNameNorm, searchAlbumNorm, searchData.Album, isVolumeSearch, strictnessOffset);
-            judgement.ArtistMatch = IsFuzzyArtistMatch(dirNameNorm, ArtistSpellings(searchData.Artist), strictnessOffset);
+            judgement.ArtistMatch = NamesArtist(directoryKey, dirNameNorm, ArtistSpellings(searchData.Artist), strictnessOffset);
 
             AddNameReasons(judgement, albumSearched, isVolumeSearch);
             bool titlesCarryIt = ApplyTitleEvidence(judgement, evidence, searchArtistNorm, searchData, () => AliasNamed(directoryKey, evidence.Matches, searchData.Tracks, searchData.Album, searchData.Aliases));
@@ -134,10 +134,11 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
         // not "Water" in "Tidewater", "Harbour" in "Glass Harbour" nor "Lantern" in "Lantern Song", where one in brackets ("(Salt Road Remix)") credits the artist.
         private static bool AliasNamed(string directoryKey, List<(SlskdFileData File, int Track)> matches, List<string>? tracks, string? album, IEnumerable<string>? aliases)
         {
-            string[] heads = [HeadWords(album), .. (tracks ?? []).Select(HeadWords)];
-            List<string> names = [WithoutTitle(directoryKey, heads), .. matches.Select(m => WithoutTitle(NameWithoutNumber(m.File), heads))];
-            return aliases?.SelectMany(ArtistSpellings)
-                .Any(alias => names.Any(name => ContainsWords(name, alias) || ContainsJoined(name, alias))) == true;
+            string?[] titles = [album, .. tracks ?? []];
+            string[] heads = [.. titles.Select(HeadWords)];
+            List<(string Raw, string Norm)> names = [.. new[] { directoryKey }.Concat(matches.Select(m => NameWithoutNumber(m.File))).Select(raw => (raw, WithoutTitle(raw, heads)))];
+            return aliases?.SelectMany(ArtistSpellings).Any(alias => names.Any(name =>
+                ContainsWords(name.Norm, alias) || ContainsJoined(name.Norm, alias) || StopWordNameStandsAlone(name.Raw, alias, titles))) == true;
         }
 
         private static string HeadWords(string? title) => string.Join(' ', SlskdTitleMatch.TitleWords(title ?? "").Head);
