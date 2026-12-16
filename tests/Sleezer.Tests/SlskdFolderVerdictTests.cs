@@ -424,11 +424,15 @@ public class SlskdFolderVerdictTests
         Assert.Equal(matched, v.Matched);
     }
 
-    // A name made only of stop words is a whole piece of the path; an article inside a piece ("A Glass Harbour") names no "A".
+    // A name made only of stop words is a whole part of the path; an article inside one ("A Glass Harbour"), an index folder ("A\\"),
+    // "A-ha" and "Pt. A" name no "A".
     [Theory]
     [InlineData("The The", @"Music\The The\The The - Glass Harbour", true)]
     [InlineData("A", @"Music\A\A - Glass Harbour", true)]
     [InlineData("A", @"Music\Moonward\A Glass Harbour", false)]
+    [InlineData("A", @"Music\A\Moonward - Glass Harbour", false)]
+    [InlineData("A", @"Music\A-ha\A-ha - Glass Harbour", false)]
+    [InlineData("A", @"Music\Moonward\Glass Harbour Pt. A", false)]
     [InlineData("The The", @"Music\Moonward\Moonward - Glass Harbour", false)]
     public void a_folder_naming_an_artist_made_of_stop_words_needs_no_length(string artist, string folder, bool matched)
     {

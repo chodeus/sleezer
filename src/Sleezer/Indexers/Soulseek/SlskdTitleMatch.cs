@@ -12,9 +12,16 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
         /// <summary>The file title's words, with a separator token wherever a separator stood and at both ends.</summary>
         internal static List<string> Tokens(string fileTitle)
         {
+            // Underscores stand for spaces only in a name that has none; otherwise they separate fields.
+            string text = ComparableText.JoinWords(TrackField(fileTitle));
+            text = text.Contains(' ') ? text.Replace('_', '-') : text.Replace('_', ' ');
             List<string> tokens = [Separator];
-            foreach (string[] words in Pieces(TrackField(fileTitle)))
+            foreach (string piece in SeparatorRegex().Split(text))
             {
+                string[] words = Words(piece, keepStopWords: true);
+                if (words.Length == 0)
+                    continue;
+
                 tokens.AddRange(words);
                 tokens.Add(Separator);
             }
@@ -22,17 +29,12 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
             return tokens;
         }
 
-        /// <summary>How many whole pieces of the text, between separators and with stop words kept, are these words: one "the the" in "Music\The The\Soul Mining".</summary>
-        internal static int PiecesNaming(string text, string words) => Pieces(text).Count(piece => string.Join(' ', piece) == words);
-
-        // Each piece's words between separators, stop words kept.
-        private static IEnumerable<string[]> Pieces(string text)
-        {
-            // Underscores stand for spaces only in a name that has none; otherwise they separate fields.
-            text = ComparableText.JoinWords(text);
-            text = text.Contains(' ') ? text.Replace('_', '-') : text.Replace('_', ' ');
-            return SeparatorRegex().Split(text).Select(piece => Words(piece, keepStopWords: true)).Where(words => words.Length > 0);
-        }
+        /// <summary>How many whole parts of a path or name, stop words kept, are these words: one "the the" in "Music\The The\Soul Mining".</summary>
+        // A one-letter folder is an index ("Music\A\"); "A-ha", "Side-A" and "Pt. A" hold no "A".
+        internal static int PiecesNaming(string text, string words) =>
+            text.Split(['\\', '/'], StringSplitOptions.RemoveEmptyEntries).Where(folder => folder.Trim().Length > 1)
+                .SelectMany(folder => NameSeparatorRegex().Split(folder))
+                .Count(piece => string.Join(' ', Words(piece, keepStopWords: true)) == words);
 
         /// <summary>The track's own field: what follows "Artist - Album - 04 - ", or the whole title.</summary>
         internal static string TrackField(string fileTitle) =>
@@ -124,6 +126,9 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
 
         // As NormalizeString: a title made only of stop words ("With") keeps them.
         internal static bool OnlyStopWords(string text) => Words(text, keepStopWords: true).All(SlskdItemsParser.IsStopWord);
+
+        [GeneratedRegex(@"\s+[-–—]\s+|[()\[\]{},（）［］｛｝【】「」『』〈〉《》]")]
+        private static partial Regex NameSeparatorRegex();
 
         // Dashes with spaces either side only: "[24-96]" and "(12-05-99)" are not fields.
         [GeneratedRegex(@"^.+?\s[-–—]\s+\d{1,3}\s+[-–—]\s+(?=\S)")]
