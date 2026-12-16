@@ -65,8 +65,9 @@ public static partial class SongTitles
         if (!SameBase(a, b, comparable))
             return false;
 
+        // Compared as Same compares qualifiers: "(Acoustic Version)" is the "- Acoustic" cut.
         HashSet<string> cutA = CutWords(a), cutB = CutWords(b);
-        return cutA.SetEquals(cutB) && (cutA.SetEquals(Words(Qualifier(a))) || cutB.SetEquals(Words(Qualifier(b))));
+        return Compatible(cutA, cutB) && (cutA.SetEquals(Words(Qualifier(a))) || cutB.SetEquals(Words(Qualifier(b))));
     }
 
     /// <summary>A plain title against a wanted remix or cut of it: AcoustID files remixes and cuts under the original.</summary>

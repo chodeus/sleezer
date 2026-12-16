@@ -35,6 +35,7 @@ public class SlskdTitleMatchTests
     [InlineData("Salt and Pepper", "Salt & Pepper")]
     [InlineData("Moonward - The Tide", "Tide")]
     [InlineData("Moonward - A$AP Harbour", "A$AP Harbour")]
+    [InlineData("Moonward - A?P Harbour", "A?P Harbour")]
     [InlineData("Moonward - Smoke With", "Smoke With")]
     [InlineData("Moonward - Featuring", "Featuring")]
     [InlineData("Lantern Song Featuring Ivy Rhodes", "Lantern Song")]

@@ -446,7 +446,7 @@ public class RecordingVerdictTests
             Resolve(new[] { OtherId }, Wanted(wantedTitle, seconds: wantedSeconds), Timed((OtherId, knownTitle, knownSeconds)), fileSeconds));
     }
 
-    // A subtitle beside the same cut is one recording filed twice: only when the named recording and the file both sit at the wanted length.
+    // A subtitle beside the same cut is one recording filed twice when the named recording and the file both sit at the wanted length.
     [Theory]
     [InlineData("L.N.T. (radio mix)", 257, 257, FingerprintVerdict.Unverifiable)]
     [InlineData("Ember (radio mix)", 257, 257, FingerprintVerdict.Mismatch)]
@@ -454,10 +454,17 @@ public class RecordingVerdictTests
     [InlineData("L.N.T. (Embers Over Fernhill) - Radio Mix", 257, 257, FingerprintVerdict.Mismatch)]
     [InlineData("L.N.T. (radio mix)", 261, 257, FingerprintVerdict.Mismatch)]
     [InlineData("L.N.T. (radio mix)", 257, 270, FingerprintVerdict.Mismatch)]
-    public void A_subtitle_beside_the_same_cut_defers_only_at_the_wanted_length(string knownTitle, int knownSeconds, int fileSeconds, FingerprintVerdict expected)
+    public void A_subtitle_beside_the_same_cut_defers_at_the_wanted_length(string knownTitle, int knownSeconds, int fileSeconds, FingerprintVerdict expected)
     {
         Assert.Equal(expected,
             Resolve(new[] { OtherId }, Wanted("L.N.T. (Lanterns Near Tidewater) - Radio Mix", seconds: 257), Timed((OtherId, knownTitle, knownSeconds)), fileSeconds));
+    }
+
+    [Fact]
+    public void A_subtitled_cut_named_with_a_descriptor_word_defers()
+    {
+        Assert.Equal(FingerprintVerdict.Unverifiable,
+            Resolve(new[] { OtherId }, Wanted("L.N.T. (Lanterns Near Tidewater) - Acoustic", seconds: 257), Timed((OtherId, "L.N.T. (Acoustic Version)", 257)), 257));
     }
 
     // A reissue's title on a file of the wanted length is the wanted take.
