@@ -184,7 +184,7 @@ public sealed class FFmpegConverterLiveTests : IDisposable
         Assert.Contains(logs.Logs, line => line.StartsWith("Warn|Not converting ", StringComparison.Ordinal) && line.EndsWith(": probing it took over 2s", StringComparison.Ordinal));
     }
 
-    // Six hours of silence is a small file that takes ffmpeg over a minute to encode: the 20 s wait fails unless the encode is stopped.
+    // Six hours of silence is a small file that takes ffmpeg about a minute to encode: the 20 s wait fails unless the encode is stopped.
     [Fact]
     public async Task A_conversion_past_its_deadline_is_stopped_and_the_file_left_as_it_is()
     {

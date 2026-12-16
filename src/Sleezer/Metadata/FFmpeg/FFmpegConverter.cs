@@ -54,7 +54,7 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
         /// <summary>How long converting a file of the probed length may take before ffmpeg is stopped.</summary>
         internal Func<TimeSpan?, TimeSpan> ConversionTimeout { get; set; } = ConversionDeadline;
 
-        // A longer length is a broken header
+        // Bounds a broken header's length; a real longer file still gets over 24 hours
         private static readonly TimeSpan MaxLength = TimeSpan.FromHours(12);
 
         /// <summary>Ten minutes plus twice the file's length; an unknown length counts as 60 minutes, one over 12 hours as 12.</summary>
