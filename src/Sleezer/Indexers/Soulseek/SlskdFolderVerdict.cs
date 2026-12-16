@@ -189,7 +189,11 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
             string withoutYears = string.Join(' ', NormalizeWords(components[^1]).Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(word => !IsYear(word) || searchedWords.Contains(word)));
             string[] words = NormalizeString(withoutYears).Split(' ', StringSplitOptions.RemoveEmptyEntries);
             List<string> rest = WithoutName(words, searchArtistNorm);
-            if (ContainsWords(string.Join(' ', rest), searchAlbumNorm))
+            // "SaltRoad" is the artist too, as ContainsJoined reads it.
+            string joined = searchArtistNorm.Replace(" ", string.Empty);
+            if (joined.Length >= 3)
+                rest = WithoutName([.. rest], joined);
+            if (string.Join(' ', rest) == searchAlbumNorm)
                 return true;
 
             return searchAlbumNorm == searchArtistNorm && rest.Count == 0 && words.Length > 0;

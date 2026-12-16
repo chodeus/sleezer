@@ -5,7 +5,7 @@ using Xunit;
 
 namespace Sleezer.Tests;
 
-// An album whose words lie inside the artist's name (self-titled, "Road" by Salt Road): the artist's own mention never names it.
+// An album whose words lie inside the artist's name (self-titled, "Road" by Salt Road): its folder names it only by the album's name, beside the artist's and years.
 public class SlskdAlbumInArtistNameTests
 {
     private static readonly SlskdItemsParser Parser = new(LogManager.GetLogger("tests"));
@@ -33,6 +33,7 @@ public class SlskdAlbumInArtistNameTests
     [InlineData(@"Music\Salt Road\2001")]
     [InlineData(@"Music\Salt Road (Greatest Hits)")]
     [InlineData(@"Music\Salt Road\Salt Road [Glass Harbour]")]
+    [InlineData(@"Music\SaltRoad - Glass Harbour")]
     public void a_folder_naming_the_artist_beside_another_title_is_not_the_self_titled_album(string folder) =>
         Assert.False(Release(folder).MatchedSearchCriteria);
 
@@ -46,6 +47,7 @@ public class SlskdAlbumInArtistNameTests
     [InlineData(@"Music\Salt Road – Salt Road (2001)")]
     [InlineData(@"Music\Salt_Road_-_Salt_Road_(2001)")]
     [InlineData(@"Music\Salt Road ~ Salt Road")]
+    [InlineData(@"Music\SaltRoad - Salt Road (2001)")]
     public void a_folder_of_the_name_alone_is_the_self_titled_album(string folder)
     {
         AlbumData release = Release(folder);
@@ -75,6 +77,7 @@ public class SlskdAlbumInArtistNameTests
     [InlineData(@"Music\Salt Road - Road (2016)", true)]
     [InlineData(@"Music\Salt Road\Road", true)]
     [InlineData(@"Music\Salt Road - Glass Harbour (2016)", false)]
+    [InlineData(@"Music\Salt Road - Road Trip", false)]
     [InlineData(@"Music\Salt Road\Salt Road", false)]
     public void an_album_inside_the_artist_s_name_is_named_only_beside_it(string folder, bool matched) =>
         Assert.Equal(matched, Release(folder, album: "Road").MatchedSearchCriteria);
