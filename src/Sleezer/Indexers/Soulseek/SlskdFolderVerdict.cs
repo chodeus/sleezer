@@ -1,5 +1,4 @@
 using System.Text.RegularExpressions;
-using NzbDrone.Plugin.Sleezer.Core.PostProcessing;
 using NzbDrone.Plugin.Sleezer.Core.Utilities;
 
 namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
@@ -175,21 +174,23 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
             return components.Length >= 2 && IsFuzzyAlbumNameMatch(NormalizeString($"{components[^2]} {components[^1]}"), searchAlbumNorm, strictnessOffset);
         }
 
-        // The album's own folder, brackets, years and the artist's name taken out: "Salt Road - Road (2016)" names "Road", "Salt Road -
-        // Glass Harbour" names neither, and a self-titled album's folder may be the name alone ("Salt Road - Salt Road (2001)").
+        // The album's own folder, its years and the artist's name taken out (bracket text stays): "Salt Road - Road (2016)" names "Road",
+        // "Salt Road (Greatest Hits)" names neither, and a self-titled album's folder may be the name alone ("Salt Road - Salt Road (2001)").
         private static bool AlbumFolderNamesAlbumBesideArtist(string directoryKey, string searchArtistNorm, string searchAlbumNorm)
         {
             string[] components = SplitPathIntoComponents(directoryKey);
             if (components.Length == 0)
                 return false;
 
+            // Years go before NormalizeString, which keeps stop words only when nothing else is left ("The The - The The (1983)").
             static bool IsYear(string word) => word.Length == 4 && YearExtractionRegex().IsMatch(word);
-            string[] words = NormalizeString(TrackTitleMatcher.WithoutBrackets(components[^1])).Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            List<string> rest = [.. WithoutName(words, searchArtistNorm).Where(word => !IsYear(word))];
+            string withoutYears = string.Join(' ', NormalizeWords(components[^1]).Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(word => !IsYear(word)));
+            string[] words = NormalizeString(withoutYears).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            List<string> rest = WithoutName(words, searchArtistNorm);
             if (ContainsWords(string.Join(' ', rest), searchAlbumNorm))
                 return true;
 
-            return searchAlbumNorm == searchArtistNorm && rest.Count == 0 && words.Any(word => !IsYear(word));
+            return searchAlbumNorm == searchArtistNorm && rest.Count == 0 && words.Length > 0;
         }
 
         // Neither named alone: the artist and album read as one phrase.

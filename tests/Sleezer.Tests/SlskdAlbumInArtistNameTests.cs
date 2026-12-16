@@ -31,6 +31,8 @@ public class SlskdAlbumInArtistNameTests
     [InlineData(@"Music\Salt Road - Salt Road's Night Circus")]
     [InlineData(@"Music\Kaleidoscope - Salt Road (1967)")]
     [InlineData(@"Music\Salt Road\2001")]
+    [InlineData(@"Music\Salt Road (Greatest Hits)")]
+    [InlineData(@"Music\Salt Road\Salt Road [Glass Harbour]")]
     public void a_folder_naming_the_artist_beside_another_title_is_not_the_self_titled_album(string folder) =>
         Assert.False(Release(folder).MatchedSearchCriteria);
 
@@ -39,9 +41,8 @@ public class SlskdAlbumInArtistNameTests
     [InlineData(@"Music\Salt Road\Salt Road")]
     [InlineData(@"Music\Salt Road\1999 - Salt Road")]
     [InlineData(@"Music\Salt Road (2001)")]
-    [InlineData(@"Music\Salt Road (Deluxe Edition) [FLAC]")]
-    [InlineData(@"Music\Salt Road - Salt Road {2015 remaster}")]
-    [InlineData(@"Music\Salt Road\Salt Road （2001） [24-96]")]
+    [InlineData(@"Music\Salt Road\Salt Road （2001）")]
+    [InlineData(@"Music\Salt Road - Salt Road [2001]")]
     [InlineData(@"Music\Salt Road – Salt Road (2001)")]
     [InlineData(@"Music\Salt_Road_-_Salt_Road_(2001)")]
     [InlineData(@"Music\Salt Road ~ Salt Road")]
@@ -57,12 +58,18 @@ public class SlskdAlbumInArtistNameTests
     public void disc_folders_are_named_by_their_album_folder() =>
         Assert.True(Release(@"Music\Salt Road - Salt Road (2001)", files: [@"CD1\01.flac", @"CD1\02.flac", @"CD2\01.flac", @"CD2\02.flac"]).MatchedSearchCriteria);
 
-    [Fact]
-    public void the_album_s_track_titles_still_carry_a_folder_with_other_words()
+    [Theory]
+    [InlineData(@"Music\Salt Road - Self Titled")]
+    [InlineData(@"Music\Salt Road (Deluxe Edition) [FLAC]")]
+    public void the_album_s_track_titles_still_carry_a_folder_with_other_words(string folder)
     {
-        Assert.True(Release(@"Music\Salt Road - Self Titled", files: OwnTitles).MatchedSearchCriteria);
-        Assert.False(Release(@"Music\Salt Road - Self Titled").MatchedSearchCriteria);
+        Assert.True(Release(folder, files: OwnTitles).MatchedSearchCriteria);
+        Assert.False(Release(folder).MatchedSearchCriteria);
     }
+
+    [Fact]
+    public void a_name_with_brackets_names_its_own_album() =>
+        Assert.True(Release(@"Music\(ash) v.k. - (ash) v.k. (1997)", album: "(ash) v.k.", artist: "(ash) v.k.").MatchedSearchCriteria);
 
     [Theory]
     [InlineData(@"Music\Salt Road - Road (2016)", true)]
