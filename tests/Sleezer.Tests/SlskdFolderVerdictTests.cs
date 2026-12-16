@@ -424,6 +424,78 @@ public class SlskdFolderVerdictTests
         Assert.Equal(matched, v.Matched);
     }
 
+    // A name made only of stop words is a whole part of the path; an article inside one ("A Glass Harbour"), an index folder ("A\\"),
+    // "A-ha" and "Pt. A" name no "A".
+    [Theory]
+    [InlineData("The The", @"Music\The The\The The - Glass Harbour", true)]
+    [InlineData("A", @"Music\A\A - Glass Harbour", true)]
+    [InlineData("A", @"Music\Moonward\A Glass Harbour", false)]
+    [InlineData("A", @"Music\A\Moonward - Glass Harbour", false)]
+    [InlineData("A", @"Music\A-ha\A-ha - Glass Harbour", false)]
+    [InlineData("A", @"Music\Moonward\Glass Harbour Pt. A", false)]
+    [InlineData("The The", @"Music\Moonward\Moonward - Glass Harbour", false)]
+    public void a_folder_naming_an_artist_made_of_stop_words_needs_no_length(string artist, string folder, bool matched)
+    {
+        SlskdFolderVerdict v = JudgeLengths(folder, [("01 Glass Harbour.flac", null)], GlassHarbourSingle(("Glass Harbour", 293_000)) with { Artist = artist });
+
+        Assert.Equal(matched, v.Matched);
+    }
+
+    [Theory]
+    [InlineData("The The", true)]
+    [InlineData("A", true)]
+    [InlineData("Moonward", false)]
+    public void a_file_naming_an_artist_made_of_stop_words_beside_the_title_needs_no_length(string named, bool matched)
+    {
+        SlskdFolderVerdict v = JudgeLengths(@"Music\Hardcore Singles", [($"{named} - Glass Harbour (extended mix).flac", null), ($"{named} - Glass Harbour (radio edit).flac", null)],
+            GlassHarbourSingle(("Glass Harbour (extended mix)", 293_000), ("Glass Harbour (radio edit)", 210_000)) with { Artist = "The The" });
+        SlskdFolderVerdict a = JudgeLengths(@"Music\Hardcore Singles", [($"{named} - Glass Harbour (extended mix).flac", null), ($"{named} - Glass Harbour (radio edit).flac", null)],
+            GlassHarbourSingle(("Glass Harbour (extended mix)", 293_000), ("Glass Harbour (radio edit)", 210_000)) with { Artist = "A" });
+
+        Assert.Equal(matched && named == "The The", v.Matched);
+        Assert.Equal(matched && named == "A", a.Matched);
+    }
+
+    // A title made of the artist's stop words (a single "The The") is the title in a file name; the artist is a second such piece.
+    [Theory]
+    [InlineData("Moonward", false)]
+    [InlineData("The The", true)]
+    public void a_title_holding_an_artist_made_of_stop_words_is_not_the_artist(string named, bool matched)
+    {
+        SlskdFolderVerdict v = JudgeLengths(@"Music\Hardcore Singles", [($"{named} - The The.flac", null)],
+            new SlskdSearchData("The The", "The The", false, false, 1, null, TrackCount: 1, Tracks: ["The The"], AlbumType: "Single", TrackDurations: [293_000]));
+
+        Assert.Equal(matched, v.Matched);
+        if (!matched)
+            Assert.Contains("one track title, neither artist nor album named", v.Reasons);
+    }
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData(new[] { "The The" }, true)]
+    public void a_folder_naming_an_alias_made_of_stop_words_needs_no_length(string[]? aliases, bool matched)
+    {
+        SlskdFolderVerdict v = JudgeLengths(@"Music\The The\The The - Glass Harbour", [("01 Glass Harbour.flac", null)],
+            GlassHarbourSingle(("Glass Harbour", 293_000)) with { Aliases = aliases?.ToList() });
+
+        Assert.Equal(matched, v.Matched);
+    }
+
+    // A single titled like the alias ("The The") holds that piece as its title: the alias is a second one.
+    [Theory]
+    [InlineData("01 - The The.flac", false)]
+    [InlineData("01 - The The - The The.flac", true)]
+    public void a_title_holding_an_alias_made_of_stop_words_is_not_the_alias(string file, bool matched)
+    {
+        SlskdFolderVerdict v = JudgeLengths(@"Music\Hardcore Singles", [(file, null)],
+            new SlskdSearchData("Moonward", "The The", false, false, 1, null, TrackCount: 1, Tracks: ["The The"], AlbumType: "Single",
+                TrackDurations: [293_000], Aliases: ["The The"]));
+
+        Assert.Equal(matched, v.Matched);
+        if (!matched)
+            Assert.Contains("one track title, neither artist nor album named", v.Reasons);
+    }
+
     // A folder naming the artist under an alias takes one title, as one naming the artist does.
     [Theory]
     [InlineData(null, false)]

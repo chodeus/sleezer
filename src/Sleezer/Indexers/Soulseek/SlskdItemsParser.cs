@@ -476,8 +476,8 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
             return partial > FuzzyArtistPartialThreshold + strictnessOffset || tokenSort > FuzzyArtistTokenSortThreshold + strictnessOffset;
         }
 
-        private static bool IsFuzzyArtistMatch(string dirNameNorm, IEnumerable<string> artistSpellings, int strictnessOffset = 0) =>
-            artistSpellings.Any(spelling => IsFuzzyArtistMatch(dirNameNorm, spelling, strictnessOffset));
+        private static bool NamesArtist(string rawText, string textNorm, IEnumerable<string> artistSpellings, int strictnessOffset, params string?[] titles) =>
+            artistSpellings.Any(spelling => IsFuzzyArtistMatch(textNorm, spelling, strictnessOffset) || SlskdTitleMatch.StopWordNameStandsAlone(rawText, spelling, titles));
 
         private static bool IsFuzzyAlbumNameMatch(string dirNameNorm, string searchAlbumNorm, int strictnessOffset = 0)
         {
@@ -673,7 +673,7 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
             bool artistNamed = false;
             foreach ((string Raw, int Track, string Norm, bool Qualified, (string[] Head, string[] Qualifier) Words) title in titles.OrderByDescending(t => t.Norm.Length))
             {
-                int best = PickTitleFile(named, claimed, title.Raw, title.Qualified, title.Words, targetVariantTypes, raw => NamesArtistBesideTitle(raw, title.Norm, artistSpellings, strictnessOffset));
+                int best = PickTitleFile(named, claimed, title.Raw, title.Qualified, title.Words, targetVariantTypes, raw => NamesArtistBesideTitle(raw, title.Raw, title.Norm, artistSpellings, strictnessOffset));
                 if (best < 0)
                     continue;
 
@@ -681,7 +681,7 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
                 covered++;
                 if (!ContainsWords(albumWords, string.Join(' ', title.Words.Head)))
                     beyondAlbum++;
-                artistNamed |= NamesArtistBesideTitle(named[best].Raw, title.Norm, artistSpellings, strictnessOffset);
+                artistNamed |= NamesArtistBesideTitle(named[best].Raw, title.Raw, title.Norm, artistSpellings, strictnessOffset);
                 if (named[best].File.Filename != null)
                     matched.Add((named[best].File, title.Track));
             }
@@ -694,12 +694,12 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
 
         // The artist in a file name besides its own title ("Moonward - Lantern Song"); the track number is already gone,
         // and the title is taken out so a title word ("Ox" in "Ox Lantern Song") isn't the artist.
-        private static bool NamesArtistBesideTitle(string rawName, string titleNorm, IReadOnlyCollection<string>? artistSpellings, int strictnessOffset)
+        private static bool NamesArtistBesideTitle(string rawName, string titleRaw, string titleNorm, IReadOnlyCollection<string>? artistSpellings, int strictnessOffset)
         {
             if (artistSpellings is not { Count: > 0 })
                 return false;
 
-            return IsFuzzyArtistMatch(WithoutTitle(rawName, titleNorm), artistSpellings, strictnessOffset);
+            return NamesArtist(rawName, WithoutTitle(rawName, titleNorm), artistSpellings, strictnessOffset, titleRaw);
         }
 
         private static string WithoutTitle(string rawName, params string[] titlesNorm)

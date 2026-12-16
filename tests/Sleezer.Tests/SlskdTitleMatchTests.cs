@@ -147,6 +147,21 @@ public class SlskdTitleMatchTests
         Assert.DoesNotContain("Salt Road", album.CustomString);
     }
 
+    // A folder naming the artist leaves the file choice to the titles, for a name made only of stop words as for any other.
+    [Theory]
+    [InlineData("Moonward")]
+    [InlineData("The The")]
+    public void a_folder_naming_an_artist_made_of_stop_words_leaves_the_file_choice_to_the_titles(string artist)
+    {
+        string folder = $@"Music\{artist}\{artist} - Glass Harbour";
+        AlbumData album = Build(folder, [File(folder, "01 - Glass Harbour", 200), File(folder, $"02 - {artist} - Glass Harbour", 200)],
+            "Glass Harbour", ["Glass Harbour"], "Single", new SlskdSettings(), artist: artist);
+
+        Assert.True(album.MatchedSearchCriteria);
+        Assert.Contains("01 - Glass Harbour", album.CustomString);
+        Assert.DoesNotContain("02 - ", album.CustomString);
+    }
+
     [Fact]
     public void match_release_tracks_finds_a_stop_word_title()
     {
@@ -229,11 +244,11 @@ public class SlskdTitleMatchTests
         new($@"{folder}\{name}.flac", null, 16, 30_000_000, seconds, ".flac", 44100, 0, false);
 
     private static AlbumData Build(string folder, List<SlskdFileData> files, string album, List<string> tracks, string albumType,
-        SlskdSettings settings, List<int>? durations = null) =>
+        SlskdSettings settings, List<int>? durations = null, string artist = "Moonward") =>
         Parser.CreateAlbumData(
             SlskdTextProcessor.GroupByRelease(files).Single(),
-            new SlskdSearchData("Moonward", album, false, false, 1, null, TrackCount: tracks.Count, Tracks: tracks, AlbumType: albumType, TrackDurations: durations),
-            new SlskdFolderData(folder, "Moonward", album, "2001", "peer", true, 1_000_000, 0, [], 0, 0, files.Count, [], 0),
+            new SlskdSearchData(artist, album, false, false, 1, null, TrackCount: tracks.Count, Tracks: tracks, AlbumType: albumType, TrackDurations: durations),
+            new SlskdFolderData(folder, artist, album, "2001", "peer", true, 1_000_000, 0, [], 0, 0, files.Count, [], 0),
             settings,
             expectedTrackCount: tracks.Count);
 }

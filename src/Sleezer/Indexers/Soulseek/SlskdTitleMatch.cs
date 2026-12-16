@@ -29,6 +29,19 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
             return tokens;
         }
 
+        // A name made only of stop words ("The The", "A") keeps them where the text's normal form drops them: it must be a whole
+        // piece of the raw text, as loose words "A" would be any article. One such piece is a title's own when a title holds it.
+        internal static bool StopWordNameStandsAlone(string rawText, string spelling, IEnumerable<string?> titles) =>
+            OnlyStopWords(spelling) &&
+            PiecesNaming(rawText, spelling) > (titles.Any(title => PiecesNaming(title ?? string.Empty, spelling) > 0) ? 1 : 0);
+
+        /// <summary>How many whole parts of a path or name, stop words kept, are these words: one "the the" in "Music\The The\Soul Mining".</summary>
+        // A one-letter folder is an index ("Music\A\"); "A-ha", "Side-A" and "Pt. A" hold no "A".
+        private static int PiecesNaming(string text, string words) =>
+            text.Split(['\\', '/'], StringSplitOptions.RemoveEmptyEntries).Where(folder => folder.Trim().Length > 1)
+                .SelectMany(folder => NameSeparatorRegex().Split(folder))
+                .Count(piece => string.Join(' ', Words(piece, keepStopWords: true)) == words);
+
         /// <summary>The track's own field: what follows "Artist - Album - 04 - ", or the whole title.</summary>
         internal static string TrackField(string fileTitle) =>
             TrackFieldRegex().Match(fileTitle) is { Success: true } field ? fileTitle[(field.Index + field.Length)..] : fileTitle;
@@ -120,12 +133,17 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
         // As NormalizeString: a title made only of stop words ("With") keeps them.
         private static bool OnlyStopWords(string text) => Words(text, keepStopWords: true).All(SlskdItemsParser.IsStopWord);
 
+        private const string BracketMarks = @"()\[\]{}（）［］｛｝【】「」『』〈〉《》";
+
+        [GeneratedRegex(@"\s+[-–—]\s+|[" + BracketMarks + ",]")]
+        private static partial Regex NameSeparatorRegex();
+
         // Dashes with spaces either side only: "[24-96]" and "(12-05-99)" are not fields.
         [GeneratedRegex(@"^.+?\s[-–—]\s+\d{1,3}\s+[-–—]\s+(?=\S)")]
         private static partial Regex TrackFieldRegex();
 
         // The captured "feat" stays as a piece of its own: a stop word between separators, so a title "Featuring" can match it.
-        [GeneratedRegex(@"\s+[-–—]\s+|[-–—()\[\]{},.;:!?/\\~〜·・（）［］｛｝～【】「」『』〈〉《》]|\b(feat|ft|featuring)\b", RegexOptions.IgnoreCase)]
+        [GeneratedRegex(@"\s+[-–—]\s+|[-–—" + BracketMarks + @",.;:!?/\\~〜·・～]|\b(feat|ft|featuring)\b", RegexOptions.IgnoreCase)]
         private static partial Regex SeparatorRegex();
     }
 }
