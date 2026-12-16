@@ -142,9 +142,9 @@ public static partial class SongTitles
     private static string Qualifier(string title) =>
         string.Join(" ", BracketRegex().Matches(title).Select(m => m.Value[1..^1]).Append(DashSuffixRegex().Match(title).Value)).Trim(' ', '-', '–', '—');
 
-    // The qualifier's words without its subtitle brackets.
+    // The qualifier's words without its subtitle brackets, wherever they stand.
     private static HashSet<string> CutWords(string title) =>
-        Words(string.Join(" ", BracketRegex().Matches(title).Select(m => m.Value[1..^1]).Where(q => !IsSubtitle($"({q})", Words(q))).Append(DashSuffixRegex().Match(title).Value)));
+        Words(Qualifier(BracketRegex().Replace(title, m => IsSubtitle(m.Value, Words(m.Value[1..^1])) ? " " : m.Value)));
 
     private static HashSet<string> Words(string qualifier) =>
         new(ComparableText.Of(qualifier).Split(' ', StringSplitOptions.RemoveEmptyEntries), StringComparer.Ordinal);

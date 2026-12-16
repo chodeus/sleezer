@@ -461,6 +461,13 @@ public class RecordingVerdictTests
     }
 
     [Fact]
+    public void A_subtitle_after_the_dash_is_set_aside_too()
+    {
+        Assert.Equal(FingerprintVerdict.Unverifiable,
+            Resolve(new[] { OtherId }, Wanted("L.N.T. - Radio Mix (Lanterns Near Tidewater)", seconds: 257), Timed((OtherId, "L.N.T. (radio mix)", 257)), 257));
+    }
+
+    [Fact]
     public void A_subtitled_cut_named_with_a_descriptor_word_defers()
     {
         Assert.Equal(FingerprintVerdict.Unverifiable,
