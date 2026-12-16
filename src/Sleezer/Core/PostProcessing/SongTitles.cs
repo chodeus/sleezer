@@ -58,7 +58,7 @@ public static partial class SongTitles
         return !wordsA.SetEquals(wordsB) && wordsA.Concat(wordsB).Except(wordsA.Intersect(wordsB)).All(w => ReissueWords.Contains(w) || YearRegex().IsMatch(w));
     }
 
-    /// <summary>One cut under titles that differ at most by a subtitle on one side: "Song (A Subtitle) - Radio Mix" and "Song (Radio Mix)". Its caller checks the lengths.</summary>
+    /// <summary>One cut under titles whose cut qualifiers are compatible, with a subtitle on at most one side: "Song (A Subtitle) - Radio Mix" and "Song (Radio Mix)". Its caller checks the lengths.</summary>
     public static bool SubtitledCut(string? heard, string? wanted, Func<string?, string> comparable)
     {
         (string a, string b) = WithoutOnePrefix(heard, wanted);
@@ -194,7 +194,8 @@ public static partial class SongTitles
     [GeneratedRegex(@"\s+[-–—]\s+from\b.*$", RegexOptions.IgnoreCase)]
     private static partial Regex FromSuffixRegex();
 
-    [GeneratedRegex(@"\s+[-–—]\s+[^-–—]+$")]
+    // After the last dash outside brackets: "Song (Live - 2005)" keeps its bracket whole.
+    [GeneratedRegex(@"\s+[-–—]\s+(?:[^-–—\(\)\[\]\{\}（）［］｛｝]|[\(\[\{（［｛][^\(\)\[\]\{\}（）［］｛｝]*[\)\]\}）］｝])+$")]
     private static partial Regex DashSuffixRegex();
 
     [GeneratedRegex(@"[\(\[\{（［｛][^\(\)\[\]\{\}（）［］｛｝]*[\)\]\}）］｝]")]

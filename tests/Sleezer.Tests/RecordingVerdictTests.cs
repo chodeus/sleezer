@@ -320,6 +320,7 @@ public class RecordingVerdictTests
     [InlineData("Going Out My Lantern", "Going Out of My Lantern")]
     [InlineData("We Were Lanterns", "We Were Lanterms")]
     [InlineData("Lantern Song (Live in Moonward / 2005)", "Lantern Song (live)")]
+    [InlineData("Lantern Song (Live - Moonward 2005)", "Lantern Song (live)")]
     [InlineData("Lantern Song (Acoustic Version)", "Lantern Song (acoustic)")]
     [InlineData("Lantern Song (UK radio edit)", "Lantern Song (UK edit)")]
     [InlineData("Lantern Song (2022 Moonward remix)", "Lantern Song (2022 remix)")]
@@ -460,11 +461,13 @@ public class RecordingVerdictTests
             Resolve(new[] { OtherId }, Wanted("L.N.T. (Lanterns Near Tidewater) - Radio Mix", seconds: 257), Timed((OtherId, knownTitle, knownSeconds)), fileSeconds));
     }
 
-    [Fact]
-    public void A_subtitle_after_the_dash_is_set_aside_too()
+    [Theory]
+    [InlineData("L.N.T. - Radio Mix (Lanterns Near Tidewater)")]
+    [InlineData("L.N.T. - Radio Mix (Lanterns - Near Tidewater)")]
+    public void A_subtitle_after_the_dash_is_set_aside_too(string wantedTitle)
     {
         Assert.Equal(FingerprintVerdict.Unverifiable,
-            Resolve(new[] { OtherId }, Wanted("L.N.T. - Radio Mix (Lanterns Near Tidewater)", seconds: 257), Timed((OtherId, "L.N.T. (radio mix)", 257)), 257));
+            Resolve(new[] { OtherId }, Wanted(wantedTitle, seconds: 257), Timed((OtherId, "L.N.T. (radio mix)", 257)), 257));
     }
 
     [Fact]
