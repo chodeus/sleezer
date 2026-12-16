@@ -94,6 +94,14 @@ public class SlskdAlbumInArtistNameTests
     public void a_number_in_the_name_is_not_taken_for_a_year(string folder, string album, string artist, bool matched) =>
         Assert.Equal(matched, Release(folder, album: album, artist: artist).MatchedSearchCriteria);
 
+    // A Windows share stores "K>O" as "K_O", read "ko".
+    [Theory]
+    [InlineData(@"Music\K_O - K_O (2001)", "K>O", true)]
+    [InlineData(@"Music\K_O - KO (2001)", "KO", true)]
+    [InlineData(@"Music\K_O - Glass Harbour (2001)", "KO", false)]
+    public void a_windows_share_s_spelling_of_the_name_is_the_artist_too(string folder, string album, bool matched) =>
+        Assert.Equal(matched, Release(folder, album: album, artist: "K>O").MatchedSearchCriteria);
+
     [Theory]
     [InlineData("Glass Harbour", @"Music\Salt Road - Glass Harbour")]
     [InlineData("Salt Flats", @"Music\Salt Road\Salt Flats (2003)")]
