@@ -182,9 +182,11 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
             if (components.Length == 0)
                 return false;
 
-            // Years go before NormalizeString, which keeps stop words only when nothing else is left ("The The - The The (1983)").
+            // Years go before NormalizeString, which keeps stop words only when nothing else is left ("The The - The The (1983)");
+            // a number that is a word of the searched names stays ("The 1987").
+            HashSet<string> searchedWords = [.. $"{searchArtistNorm} {searchAlbumNorm}".Split(' ', StringSplitOptions.RemoveEmptyEntries)];
             static bool IsYear(string word) => word.Length == 4 && YearExtractionRegex().IsMatch(word);
-            string withoutYears = string.Join(' ', NormalizeWords(components[^1]).Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(word => !IsYear(word)));
+            string withoutYears = string.Join(' ', NormalizeWords(components[^1]).Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(word => !IsYear(word) || searchedWords.Contains(word)));
             string[] words = NormalizeString(withoutYears).Split(' ', StringSplitOptions.RemoveEmptyEntries);
             List<string> rest = WithoutName(words, searchArtistNorm);
             if (ContainsWords(string.Join(' ', rest), searchAlbumNorm))

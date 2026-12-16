@@ -86,6 +86,12 @@ public class SlskdAlbumInArtistNameTests
         Assert.Equal(matched, Release(folder, album: "The The", artist: "The The").MatchedSearchCriteria);
 
     [Theory]
+    [InlineData(@"Music\The 1987 - The 1987 (2013)", "The 1987", "The 1987", true)]
+    [InlineData(@"Music\Salt Road 2000 - Glass Harbour", "Road", "Salt Road 2000", false)]
+    public void a_number_in_the_name_is_not_taken_for_a_year(string folder, string album, string artist, bool matched) =>
+        Assert.Equal(matched, Release(folder, album: album, artist: artist).MatchedSearchCriteria);
+
+    [Theory]
     [InlineData("Glass Harbour", @"Music\Salt Road - Glass Harbour")]
     [InlineData("Salt Flats", @"Music\Salt Road\Salt Flats (2003)")]
     public void an_album_outside_the_artist_s_name_is_named_as_before(string album, string folder) =>
