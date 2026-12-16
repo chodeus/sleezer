@@ -249,7 +249,7 @@ namespace NzbDrone.Plugin.Sleezer.Core.Model
                     await conversion.Start(token);
 
                     if (File.Exists(tempCoverPath))
-                        return await File.ReadAllBytesAsync(tempCoverPath);
+                        return await File.ReadAllBytesAsync(tempCoverPath, token);
                 }
                 finally
                 {
