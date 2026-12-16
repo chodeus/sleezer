@@ -21,8 +21,8 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
             // Wanted titles in the file names can prove the album when no path names the artist (server-blocked artists).
             // A folder that names the artist needs no artist from the file names, and its file choice stays as it was.
             int strictnessOffset = settings?.MatchStrictness ?? 0;
-            string searchArtistNorm = NormalizeString(searchData.Artist ?? "");
-            string? fileArtist = IsFuzzyArtistMatch(NormalizeString(folder.Key), searchArtistNorm, strictnessOffset) ? null : searchArtistNorm;
+            string[] artistSpellings = ArtistSpellings(searchData.Artist);
+            string[]? fileArtist = IsFuzzyArtistMatch(NormalizeString(folder.Key), artistSpellings, strictnessOffset) ? null : artistSpellings;
             TrackTitleEvidence EvidenceIn(IEnumerable<SlskdFileData> files) =>
                 MatchWantedTrackFiles(files, searchData.Tracks, searchData.TargetVariantTypes, fileArtist, strictnessOffset, searchData.Album);
 
@@ -69,7 +69,7 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
             bool isVolumeSearch = !string.IsNullOrEmpty(searchData.Album) && VolumeKeywordRegex().Match(searchData.Album).Success;
 
             (judgement.AlbumMatch, string albumSearched) = AlbumNamed(directoryKey, dirNameNorm, searchAlbumNorm, searchData.Album, isVolumeSearch, strictnessOffset);
-            judgement.ArtistMatch = IsFuzzyArtistMatch(dirNameNorm, searchArtistNorm, strictnessOffset);
+            judgement.ArtistMatch = IsFuzzyArtistMatch(dirNameNorm, ArtistSpellings(searchData.Artist), strictnessOffset);
 
             AddNameReasons(judgement, albumSearched, isVolumeSearch);
             bool titlesCarryIt = ApplyTitleEvidence(judgement, evidence, searchArtistNorm, searchData, () => AliasNamed(directoryKey, evidence.Matches, searchData.Tracks, searchData.Album, searchData.Aliases));
@@ -136,7 +136,7 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
         {
             string[] heads = [HeadWords(album), .. (tracks ?? []).Select(HeadWords)];
             List<string> names = [WithoutTitle(directoryKey, heads), .. matches.Select(m => WithoutTitle(NameWithoutNumber(m.File), heads))];
-            return aliases?.Select(NormalizeString).Where(alias => alias.Length > 0)
+            return aliases?.SelectMany(ArtistSpellings)
                 .Any(alias => names.Any(name => ContainsWords(name, alias) || ContainsJoined(name, alias))) == true;
         }
 
@@ -192,7 +192,7 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
             string[] pathComponents = SplitPathIntoComponents(directoryKey);
             string candidateLeaf = pathComponents.Length > 0 ? pathComponents[^1] : directoryKey;
             // The artist's own folder names no version, even for an artist called "Live".
-            string? candidateParent = pathComponents.Length >= 2 && NormalizeString(pathComponents[^2]) != NormalizeString(searchData.Artist ?? "") ? pathComponents[^2] : null;
+            string? candidateParent = pathComponents.Length >= 2 && !ArtistSpellings(searchData.Artist).Contains(NormalizeString(pathComponents[^2])) ? pathComponents[^2] : null;
             string searchAlbum = searchData.VariantAlbum ?? searchData.Album;
             if (!VariantQualifiers.RemixSignaturesConflict(searchAlbum, [candidateLeaf, candidateParent], searchData.TargetVariantTypes))
                 return;

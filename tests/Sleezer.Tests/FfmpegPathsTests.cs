@@ -136,5 +136,42 @@ public sealed class FfmpegPathsTests : IDisposable
         Assert.NotEqual(output, FfmpegPaths.TempOutput(track, ".extracted.flac"));
     }
 
+    [Fact]
+    public void A_failed_attempts_output_is_deleted_while_the_track_is_still_there()
+    {
+        string track = Path.Combine(_root, "01 - Heroes.flac");
+        string output = FfmpegPaths.TempOutput(track, ".converted.mp3");
+        File.WriteAllText(track, "audio");
+        File.WriteAllText(output, "partial");
+
+        Assert.True(FfmpegPaths.DiscardTempOutput(track, output));
+
+        Assert.False(File.Exists(output));
+        Assert.Equal("audio", File.ReadAllText(track));
+    }
+
+    [Fact]
+    public void A_failed_attempts_output_is_kept_when_it_holds_the_only_copy_of_the_track()
+    {
+        string track = Path.Combine(_root, "01 - Heroes.flac");
+        string output = FfmpegPaths.TempOutput(track, ".converted.mp3");
+        File.WriteAllText(output, "converted");
+
+        Assert.False(FfmpegPaths.DiscardTempOutput(track, output));
+
+        Assert.Equal("converted", File.ReadAllText(output));
+    }
+
+    [Fact]
+    public void An_attempt_that_wrote_no_output_leaves_the_track_alone()
+    {
+        string track = Path.Combine(_root, "01 - Heroes.flac");
+        File.WriteAllText(track, "audio");
+
+        Assert.True(FfmpegPaths.DiscardTempOutput(track, FfmpegPaths.TempOutput(track, ".converted.mp3")));
+
+        Assert.Equal("audio", File.ReadAllText(track));
+    }
+
     public void Dispose() => Directory.Delete(_root, recursive: true);
 }

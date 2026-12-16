@@ -35,6 +35,7 @@ public class SlskdTitleMatchTests
     [InlineData("Salt and Pepper", "Salt & Pepper")]
     [InlineData("Moonward - The Tide", "Tide")]
     [InlineData("Moonward - A$AP Harbour", "A$AP Harbour")]
+    [InlineData("Moonward - A?P Harbour", "A?P Harbour")]
     [InlineData("Moonward - Smoke With", "Smoke With")]
     [InlineData("Moonward - Featuring", "Featuring")]
     [InlineData("Lantern Song Featuring Ivy Rhodes", "Lantern Song")]
@@ -133,6 +134,17 @@ public class SlskdTitleMatchTests
 
         Assert.True(album.MatchedSearchCriteria);
         Assert.Contains("03 - Moonward - With.flac", album.CustomString);
+    }
+
+    [Fact]
+    public void a_two_letter_single_holding_a_mark_windows_cant_store_takes_its_own_file()
+    {
+        const string folder = @"Music\Moonward\2001 - X?Y";
+        AlbumData album = Build(folder, [File(folder, "01 - Moonward - Salt Road", 200), File(folder, "02 - Moonward - X?Y", 200)],
+            "X?Y", ["X?Y"], "Single", new SlskdSettings());
+
+        Assert.True(album.MatchedSearchCriteria);
+        Assert.DoesNotContain("Salt Road", album.CustomString);
     }
 
     [Fact]

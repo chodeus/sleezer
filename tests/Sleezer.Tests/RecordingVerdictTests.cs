@@ -320,6 +320,8 @@ public class RecordingVerdictTests
     [InlineData("Going Out My Lantern", "Going Out of My Lantern")]
     [InlineData("We Were Lanterns", "We Were Lanterms")]
     [InlineData("Lantern Song (Live in Moonward / 2005)", "Lantern Song (live)")]
+    [InlineData("Lantern Song (Live - Moonward 2005)", "Lantern Song (live)")]
+    [InlineData("Lantern Song - Live (Moonward [2005])", "Lantern Song (live)")]
     [InlineData("Lantern Song (Acoustic Version)", "Lantern Song (acoustic)")]
     [InlineData("Lantern Song (UK radio edit)", "Lantern Song (UK edit)")]
     [InlineData("Lantern Song (2022 Moonward remix)", "Lantern Song (2022 remix)")]
@@ -446,10 +448,58 @@ public class RecordingVerdictTests
             Resolve(new[] { OtherId }, Wanted(wantedTitle, seconds: wantedSeconds), Timed((OtherId, knownTitle, knownSeconds)), fileSeconds));
     }
 
+    // A subtitle beside the same cut is one recording filed twice when the named recording and the file both sit at the wanted length.
+    [Theory]
+    [InlineData("L.N.T. (radio mix)", 257, 257, FingerprintVerdict.Unverifiable)]
+    [InlineData("Ember (radio mix)", 257, 257, FingerprintVerdict.Mismatch)]
+    [InlineData("L.N.T. (club mix)", 257, 257, FingerprintVerdict.Mismatch)]
+    [InlineData("L.N.T. (Embers Over Fernhill) - Radio Mix", 257, 257, FingerprintVerdict.Mismatch)]
+    [InlineData("L.N.T. (radio mix)", 261, 257, FingerprintVerdict.Mismatch)]
+    [InlineData("L.N.T. (radio mix)", 257, 270, FingerprintVerdict.Mismatch)]
+    public void A_subtitle_beside_the_same_cut_defers_at_the_wanted_length(string knownTitle, int knownSeconds, int fileSeconds, FingerprintVerdict expected)
+    {
+        Assert.Equal(expected,
+            Resolve(new[] { OtherId }, Wanted("L.N.T. (Lanterns Near Tidewater) - Radio Mix", seconds: 257), Timed((OtherId, knownTitle, knownSeconds)), fileSeconds));
+    }
+
+    [Theory]
+    [InlineData("L.N.T. - Radio Mix (Lanterns Near Tidewater)")]
+    [InlineData("L.N.T. - Radio Mix (Lanterns - Near Tidewater)")]
+    public void A_subtitle_after_the_dash_is_set_aside_too(string wantedTitle)
+    {
+        Assert.Equal(FingerprintVerdict.Unverifiable,
+            Resolve(new[] { OtherId }, Wanted(wantedTitle, seconds: 257), Timed((OtherId, "L.N.T. (radio mix)", 257)), 257));
+    }
+
+    [Fact]
+    public void A_subtitle_in_full_width_brackets_is_set_aside_too()
+    {
+        Assert.Equal(FingerprintVerdict.Unverifiable,
+            Resolve(new[] { OtherId }, Wanted("L.N.T.（Lanterns Near Tidewater） - Radio Mix", seconds: 257), Timed((OtherId, "L.N.T. (radio mix)", 257)), 257));
+    }
+
+    // Two different subtitles are two songs, even when one side's cut repeats its own subtitle's words.
+    [Fact]
+    public void Two_different_subtitles_are_two_songs_even_when_a_cut_repeats_one()
+    {
+        Assert.Equal(FingerprintVerdict.Mismatch,
+            Resolve(new[] { OtherId }, Wanted("L.N.T. (Lanterns Near Tidewater) - Northern Lights Remix", seconds: 257),
+                Timed((OtherId, "L.N.T. (Northern Lights) - Northern Lights Remix", 257)), 257));
+    }
+
+    [Fact]
+    public void A_subtitled_cut_named_with_a_descriptor_word_defers()
+    {
+        Assert.Equal(FingerprintVerdict.Unverifiable,
+            Resolve(new[] { OtherId }, Wanted("L.N.T. (Lanterns Near Tidewater) - Acoustic", seconds: 257), Timed((OtherId, "L.N.T. (Acoustic Version)", 257)), 257));
+    }
+
     // A reissue's title on a file of the wanted length is the wanted take.
     [Theory]
     [InlineData("Lantern Song", "Lantern Song - 2011 Remaster")]
     [InlineData("Lantern Song", "Lantern Song (Remastered 2011)")]
+    [InlineData("Lantern Song", "Lantern Song（Remastered 2011）")]
+    [InlineData("Lantern Song", "Lantern Song (Remastered [2011])")]
     [InlineData("Lantern Song", "Lantern Song (Album Version)")]
     [InlineData("Lantern Song", "Lantern Song (Single Version)")]
     [InlineData("Lantern Song", "Lantern Song (Original Mix)")]
@@ -476,6 +526,10 @@ public class RecordingVerdictTests
     [InlineData("Lantern Song", "Lantern Song (Movement 2)", FingerprintVerdict.Mismatch)]
     [InlineData("Lantern Song", "Lantern Song (Part Two)", FingerprintVerdict.Mismatch)]
     [InlineData("Lantern Song", "Moonward: Lantern Song", FingerprintVerdict.Mismatch)]
+    [InlineData("Lantern Song", "Lantern Song (Fern Remix [2011])", FingerprintVerdict.Mismatch)]
+    [InlineData("Lantern Song", "Lantern Song（Fern Remix［2011］）", FingerprintVerdict.Mismatch)]
+    [InlineData("Lantern Song", "Lantern Song (Live [2011])", FingerprintVerdict.Mismatch)]
+    [InlineData("Lantern Song", "Lantern Song (Instrumental [2011])", FingerprintVerdict.Mismatch)]
     public void Another_track_with_a_near_title_does_not_defer(string wantedTitle, string knownTitle, FingerprintVerdict expected)
     {
         Assert.Equal(expected,

@@ -399,6 +399,31 @@ public class SlskdFolderVerdictTests
         Assert.Equal(matched, v.Matched);
     }
 
+    // File names beside their titles name the artist as each share spells it: "X_Y" on Windows, its own words elsewhere.
+    [Theory]
+    [InlineData("X_Y", true)]
+    [InlineData("X Y", true)]
+    [InlineData("X_Z", false)]
+    public void a_file_naming_an_artist_windows_cant_store_beside_the_title_needs_no_length(string named, bool matched)
+    {
+        SlskdFolderVerdict v = JudgeLengths(@"Music\Hardcore Singles", [($"{named} - Glass Harbour (extended mix).flac", null), ($"{named} - Glass Harbour (radio edit).flac", null)],
+            GlassHarbourSingle(("Glass Harbour (extended mix)", 293_000), ("Glass Harbour (radio edit)", 210_000)) with { Artist = "X>Y" });
+
+        Assert.Equal(matched, v.Matched);
+    }
+
+    // A Windows share stores an alias's "X>Y" as "X_Y", as it does the artist's.
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData(new[] { "X>Y" }, true)]
+    public void a_folder_naming_an_alias_windows_cant_store_needs_no_length(string[]? aliases, bool matched)
+    {
+        SlskdFolderVerdict v = JudgeLengths(@"Music\X_Y\X_Y - Glass Harbour", [("01 Glass Harbour.flac", null)],
+            GlassHarbourSingle(("Glass Harbour", 293_000)) with { Aliases = aliases?.ToList() });
+
+        Assert.Equal(matched, v.Matched);
+    }
+
     // A folder naming the artist under an alias takes one title, as one naming the artist does.
     [Theory]
     [InlineData(null, false)]
@@ -582,6 +607,15 @@ public class SlskdFolderVerdictTests
 
         Assert.True(own.Matched, string.Join("; ", own.Reasons));
         Assert.Contains("remix or version qualifier differs", other.Reasons);
+    }
+
+    [Fact]
+    public void the_artist_folder_a_windows_share_stores_names_no_version()
+    {
+        SlskdFolderVerdict own = Judge(@"Music\X_Y Live\Glass Harbour", ["01 Lantern Song.flac", "02 Tidewater.flac"],
+            new SlskdSearchData("X>Y Live", "Glass Harbour", false, false, 1, null));
+
+        Assert.True(own.Matched, string.Join("; ", own.Reasons));
     }
 
     [Fact]
