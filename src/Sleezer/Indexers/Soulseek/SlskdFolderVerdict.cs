@@ -138,7 +138,7 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
             string[] heads = [.. titles.Select(HeadWords)];
             List<(string Raw, string Norm)> names = [.. new[] { directoryKey }.Concat(matches.Select(m => NameWithoutNumber(m.File))).Select(raw => (raw, WithoutTitle(raw, heads)))];
             return aliases?.SelectMany(ArtistSpellings).Any(alias => names.Any(name =>
-                ContainsWords(name.Norm, alias) || ContainsJoined(name.Norm, alias) || StopWordNameStandsAlone(name.Raw, alias, titles))) == true;
+                ContainsWords(name.Norm, alias) || ContainsJoined(name.Norm, alias) || SlskdTitleMatch.StopWordNameStandsAlone(name.Raw, alias, titles))) == true;
         }
 
         private static string HeadWords(string? title) => string.Join(' ', SlskdTitleMatch.TitleWords(title ?? "").Head);

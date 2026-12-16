@@ -477,13 +477,7 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
         }
 
         private static bool NamesArtist(string rawText, string textNorm, IEnumerable<string> artistSpellings, int strictnessOffset, params string?[] titles) =>
-            artistSpellings.Any(spelling => IsFuzzyArtistMatch(textNorm, spelling, strictnessOffset) || StopWordNameStandsAlone(rawText, spelling, titles));
-
-        // A name made only of stop words ("The The", "A") keeps them where the text's normal form drops them: it must be a whole
-        // piece of the raw text, as loose words "A" would be any article. One such piece is a title's own when a title holds it.
-        private static bool StopWordNameStandsAlone(string rawText, string spelling, IEnumerable<string?> titles) =>
-            SlskdTitleMatch.OnlyStopWords(spelling) &&
-            SlskdTitleMatch.PiecesNaming(rawText, spelling) > (titles.Any(title => SlskdTitleMatch.PiecesNaming(title ?? string.Empty, spelling) > 0) ? 1 : 0);
+            artistSpellings.Any(spelling => IsFuzzyArtistMatch(textNorm, spelling, strictnessOffset) || SlskdTitleMatch.StopWordNameStandsAlone(rawText, spelling, titles));
 
         private static bool IsFuzzyAlbumNameMatch(string dirNameNorm, string searchAlbumNorm, int strictnessOffset = 0)
         {
