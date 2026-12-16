@@ -184,13 +184,13 @@ public sealed class FFmpegConverterLiveTests : IDisposable
         Assert.Contains(logs.Logs, line => line.StartsWith("Warn|Not converting ", StringComparison.Ordinal) && line.EndsWith(": probing it took over 2s", StringComparison.Ordinal));
     }
 
-    // 30 minutes takes ffmpeg seconds to encode, so the 2 s deadline lands inside the encode, after the probes.
+    // Six hours of silence is a small file that takes ffmpeg over a minute to encode: the 20 s wait fails unless the encode is stopped.
     [Fact]
     public async Task A_conversion_past_its_deadline_is_stopped_and_the_file_left_as_it_is()
     {
         CorruptionScannerContractTests.RequireFfmpeg();
         string path = Path.Combine(_dir, "long.flac");
-        CorruptionScannerContractTests.Ffmpeg("-f", "lavfi", "-i", "sine=frequency=440:duration=1800", "-ar", "48000", "-c:a", "flac", path);
+        CorruptionScannerContractTests.Ffmpeg("-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono", "-t", "21600", "-c:a", "flac", path);
         byte[] before = File.ReadAllBytes(path);
         TrackFile file = new() { Path = path };
         (Logger logger, MemoryTarget logs) = TestLogs.Capturing("converter");
@@ -198,7 +198,7 @@ public sealed class FFmpegConverterLiveTests : IDisposable
         converter.ConversionTimeout = _ => TimeSpan.FromSeconds(2);
         CancellationToken cancel = TestContext.Current.CancellationToken;
 
-        await Task.Run(() => converter.TrackMetadata(new Artist(), file), cancel).WaitAsync(TimeSpan.FromSeconds(60), cancel);
+        await Task.Run(() => converter.TrackMetadata(new Artist(), file), cancel).WaitAsync(TimeSpan.FromSeconds(20), cancel);
 
         Assert.Equal(path, file.Path);
         Assert.Equal(before, File.ReadAllBytes(path));
