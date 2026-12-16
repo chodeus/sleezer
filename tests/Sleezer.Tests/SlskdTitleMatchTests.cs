@@ -137,6 +137,17 @@ public class SlskdTitleMatchTests
     }
 
     [Fact]
+    public void a_two_letter_single_holding_a_mark_windows_cant_store_takes_its_own_file()
+    {
+        const string folder = @"Music\Moonward\2001 - X?Y";
+        AlbumData album = Build(folder, [File(folder, "01 - Moonward - Salt Road", 200), File(folder, "02 - Moonward - X?Y", 200)],
+            "X?Y", ["X?Y"], "Single", new SlskdSettings());
+
+        Assert.True(album.MatchedSearchCriteria);
+        Assert.DoesNotContain("Salt Road", album.CustomString);
+    }
+
+    [Fact]
     public void match_release_tracks_finds_a_stop_word_title()
     {
         const string folder = @"Music\Moonward\2001 - Glass Harbour";

@@ -366,8 +366,7 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
             if (string.IsNullOrEmpty(input))
                 return string.Empty;
 
-            // A Windows share stores "T>I" as "T_I": both read as its "_". Not in NormalizeWords, whose file titles split at these marks.
-            string normalized = NormalizeWords(WindowsUnstorableRegex().Replace(input, "_"));
+            string normalized = NormalizeWords(input);
             string withoutStopWords = RemoveWordsRegex().Replace(normalized, "");
             withoutStopWords = ReduceWhitespaceRegex().Replace(withoutStopWords, " ").Trim();
 
@@ -375,6 +374,11 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
             // to empty — an empty operand can never fuzzy-match anything.
             return withoutStopWords.Length > 0 ? withoutStopWords : normalized;
         }
+
+        // A Windows share stores "T>I" as "T_I", read "ti"; other shares keep the name's own words ("t i"). A name is searched both ways.
+        private static string[] ArtistSpellings(string? artist) =>
+            [.. new[] { NormalizeString(artist ?? string.Empty), NormalizeString(WindowsUnstorableRegex().Replace(artist ?? string.Empty, "_")) }
+                .Where(spelling => spelling.Length > 0).Distinct()];
 
         /// <summary>NormalizeString's words with the stop words kept.</summary>
         // Path separators split words like any other mark (ComparableText), so path components stay apart.
@@ -471,6 +475,9 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
             (int partial, int tokenSort) = GetCachedFuzzyScores(dirNameNorm, searchArtistNorm);
             return partial > FuzzyArtistPartialThreshold + strictnessOffset || tokenSort > FuzzyArtistTokenSortThreshold + strictnessOffset;
         }
+
+        private static bool IsFuzzyArtistMatch(string dirNameNorm, IEnumerable<string> artistSpellings, int strictnessOffset = 0) =>
+            artistSpellings.Any(spelling => IsFuzzyArtistMatch(dirNameNorm, spelling, strictnessOffset));
 
         private static bool IsFuzzyAlbumNameMatch(string dirNameNorm, string searchAlbumNorm, int strictnessOffset = 0)
         {
@@ -623,7 +630,7 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
 
         /// <summary>Maps wanted track titles onto the folder's audio files, one file per title; Track is the title's place in expectedTracks.</summary>
         private static TrackTitleEvidence MatchWantedTrackFiles(
-            IEnumerable<SlskdFileData> files, List<string>? expectedTracks, IReadOnlyCollection<string>? targetVariantTypes = null, string? artistNorm = null, int strictnessOffset = 0, string? album = null)
+            IEnumerable<SlskdFileData> files, List<string>? expectedTracks, IReadOnlyCollection<string>? targetVariantTypes = null, IReadOnlyCollection<string>? artistSpellings = null, int strictnessOffset = 0, string? album = null)
         {
             List<(SlskdFileData File, int Track)> matched = [];
             if (expectedTracks == null || expectedTracks.Count == 0)
@@ -666,7 +673,7 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
             bool artistNamed = false;
             foreach ((string Raw, int Track, string Norm, bool Qualified, (string[] Head, string[] Qualifier) Words) title in titles.OrderByDescending(t => t.Norm.Length))
             {
-                int best = PickTitleFile(named, claimed, title.Raw, title.Qualified, title.Words, targetVariantTypes, raw => NamesArtistBesideTitle(raw, title.Norm, artistNorm, strictnessOffset));
+                int best = PickTitleFile(named, claimed, title.Raw, title.Qualified, title.Words, targetVariantTypes, raw => NamesArtistBesideTitle(raw, title.Norm, artistSpellings, strictnessOffset));
                 if (best < 0)
                     continue;
 
@@ -674,7 +681,7 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
                 covered++;
                 if (!ContainsWords(albumWords, string.Join(' ', title.Words.Head)))
                     beyondAlbum++;
-                artistNamed |= NamesArtistBesideTitle(named[best].Raw, title.Norm, artistNorm, strictnessOffset);
+                artistNamed |= NamesArtistBesideTitle(named[best].Raw, title.Norm, artistSpellings, strictnessOffset);
                 if (named[best].File.Filename != null)
                     matched.Add((named[best].File, title.Track));
             }
@@ -687,12 +694,12 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
 
         // The artist in a file name besides its own title ("Moonward - Lantern Song"); the track number is already gone,
         // and the title is taken out so a title word ("Ox" in "Ox Lantern Song") isn't the artist.
-        private static bool NamesArtistBesideTitle(string rawName, string titleNorm, string? artistNorm, int strictnessOffset)
+        private static bool NamesArtistBesideTitle(string rawName, string titleNorm, IReadOnlyCollection<string>? artistSpellings, int strictnessOffset)
         {
-            if (string.IsNullOrEmpty(artistNorm))
+            if (artistSpellings is not { Count: > 0 })
                 return false;
 
-            return IsFuzzyArtistMatch(WithoutTitle(rawName, titleNorm), artistNorm, strictnessOffset);
+            return IsFuzzyArtistMatch(WithoutTitle(rawName, titleNorm), artistSpellings, strictnessOffset);
         }
 
         private static string WithoutTitle(string rawName, params string[] titlesNorm)
@@ -959,7 +966,7 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
         [GeneratedRegex(@"\s+", RegexOptions.Compiled)]
         private static partial Regex ReduceWhitespaceRegex();
 
-        // Not TidalPathSanitizer's set: NormalizeString reads whole paths, whose "/" and "\" must keep splitting.
+        // Not "/" or "\" (TidalPathSanitizer's set): "X/Y" still needs its words, as ContainsJoined asks.
         [GeneratedRegex(@"[<>:""|?*]")]
         private static partial Regex WindowsUnstorableRegex();
     }
