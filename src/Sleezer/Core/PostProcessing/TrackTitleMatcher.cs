@@ -225,7 +225,7 @@ public static partial class TrackTitleMatcher
     }
 
     // Innermost first, until none is left: "Song (from (Film) soundtrack)" is "Song".
-    private static string WithoutBrackets(string title)
+    internal static string WithoutBrackets(string title)
     {
         string stripped = RecordingVerdict.QualifierBracketRegex().Replace(title, " ");
         return stripped == title ? title : WithoutBrackets(stripped);

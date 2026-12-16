@@ -565,27 +565,33 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
             string normArtist = string.IsNullOrEmpty(artist) ? string.Empty : NormalizeString(artist);
             if (normArtist.Length > 2)
             {
-                string[] words = cleaned.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                string[] artistWords = normArtist.Split(' ');
-                List<string> output = [];
-                int i = 0;
-                while (i < words.Length)
-                {
-                    if (i + artistWords.Length <= words.Length &&
-                        NormalizeString(string.Join(' ', words[i..(i + artistWords.Length)])) == normArtist)
-                    {
-                        i += artistWords.Length;
-                        continue;
-                    }
-                    output.Add(words[i]);
-                    i++;
-                }
+                List<string> output = WithoutName(cleaned.Split(' ', StringSplitOptions.RemoveEmptyEntries), normArtist);
                 if (output.Count > 0)
                     cleaned = string.Join(' ', output);
             }
 
             cleaned = ReduceWhitespaceRegex().Replace(cleaned, " ").Trim(' ', '-', ':', '–');
             return cleaned.Length >= 2 ? cleaned : album;
+        }
+
+        // The words left once every run that normalizes to the name is taken out.
+        private static List<string> WithoutName(string[] words, string normName)
+        {
+            string[] nameWords = normName.Split(' ');
+            List<string> rest = [];
+            int i = 0;
+            while (i < words.Length)
+            {
+                if (i + nameWords.Length <= words.Length &&
+                    NormalizeString(string.Join(' ', words[i..(i + nameWords.Length)])) == normName)
+                {
+                    i += nameWords.Length;
+                    continue;
+                }
+                rest.Add(words[i]);
+                i++;
+            }
+            return rest;
         }
 
         private const double TrackEvidenceThreshold = 0.35;
