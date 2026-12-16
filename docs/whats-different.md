@@ -67,6 +67,7 @@ Store search covers Deezer, Qobuz, Tidal and Bandcamp.
 | A lossy rule with no bitrate encoded at the format's default, so a 128k MP3 became a 256k Opus | A lower source bitrate is kept |
 | An Opus file's bitrate couldn't be read, so a rule with a bitrate or a bitrate filter never converted one | Read from its audio |
 | A file ffprobe stalled on held up every FFmpeg conversion after it | Left as it is after 60 seconds |
+| An ffmpeg conversion that never finished held up every FFmpeg conversion after it | Stopped after 10 minutes plus twice the track's length (130 minutes when the length is unknown; a length over 12 hours counts as 12) |
 | A failed FFmpeg conversion left its half-written `.converted` file beside the track, where Lidarr's disk scan reads it as another audio file | Deleted; kept only when the track is gone and it holds the only copy |
 
 ## Blocklist and failures

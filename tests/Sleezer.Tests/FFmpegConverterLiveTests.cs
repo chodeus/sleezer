@@ -184,6 +184,78 @@ public sealed class FFmpegConverterLiveTests : IDisposable
         Assert.Contains(logs.Logs, line => line.StartsWith("Warn|Not converting ", StringComparison.Ordinal) && line.EndsWith(": probing it took over 2s", StringComparison.Ordinal));
     }
 
+    // Six hours of silence is a small file that takes ffmpeg about a minute to encode: the 20 s wait fails unless the encode is stopped.
+    [Fact]
+    public async Task A_conversion_past_its_deadline_is_stopped_and_the_file_left_as_it_is()
+    {
+        CorruptionScannerContractTests.RequireFfmpeg();
+        string path = Path.Combine(_dir, "long.flac");
+        CorruptionScannerContractTests.Ffmpeg("-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono", "-t", "21600", "-c:a", "flac", path);
+        byte[] before = File.ReadAllBytes(path);
+        TrackFile file = new() { Path = path };
+        (Logger logger, MemoryTarget logs) = TestLogs.Capturing("converter");
+        FFmpegConverter converter = Converter("flac", "mp3", logger);
+        converter.ConversionTimeout = _ => TimeSpan.FromSeconds(2);
+        CancellationToken cancel = TestContext.Current.CancellationToken;
+
+        await Task.Run(() => converter.TrackMetadata(new Artist(), file), cancel).WaitAsync(TimeSpan.FromSeconds(20), cancel);
+
+        Assert.Equal(path, file.Path);
+        Assert.Equal(before, File.ReadAllBytes(path));
+        Assert.Equal([path], Directory.GetFiles(_dir));
+        Assert.Contains(logs.Logs, line => line.StartsWith("Warn|Not converting ", StringComparison.Ordinal) && line.Contains(path, StringComparison.Ordinal)
+            && line.EndsWith(": converting it took over 00:00:02, so it was stopped", StringComparison.Ordinal));
+    }
+
+    // A lossless file's length comes from its own probe, a lossy one's from the media info.
+    [Theory]
+    [InlineData("flac", "wav")]
+    [InlineData("mp3", "ogg:cbr")]
+    public void The_deadline_is_taken_from_the_files_length(string key, string value)
+    {
+        CorruptionScannerContractTests.RequireFfmpeg();
+        string path = Path.Combine(_dir, "five." + key);
+        CorruptionScannerContractTests.Ffmpeg("-f", "lavfi", "-i", "sine=frequency=440:duration=5", "-ar", "48000", "-b:a", "128k", path);
+        TrackFile file = new() { Path = path };
+        FFmpegConverter converter = Converter(key, value);
+        List<TimeSpan?> lengths = [];
+        converter.ConversionTimeout = length =>
+        {
+            lengths.Add(length);
+            return FFmpegConverter.ConversionDeadline(length);
+        };
+
+        converter.TrackMetadata(new Artist(), file);
+
+        Assert.NotEqual(path, file.Path);
+        TimeSpan probed = Assert.Single(lengths) ?? throw new InvalidOperationException("no length was probed");
+        Assert.InRange(probed.TotalSeconds, 4.9, 5.2);
+    }
+
+    [Theory]
+    [InlineData(180.0, 16.0)]
+    [InlineData(3600.0, 130.0)]
+    [InlineData(0.0, 130.0)]
+    [InlineData(null, 130.0)]
+    [InlineData(1e9, 1450.0)]
+    public void A_conversion_gets_ten_minutes_and_twice_the_files_length(double? seconds, double minutes)
+    {
+        TimeSpan? length = seconds is double s ? TimeSpan.FromSeconds(s) : null;
+
+        Assert.Equal(TimeSpan.FromMinutes(minutes), FFmpegConverter.ConversionDeadline(length));
+    }
+
+    [Theory]
+    [InlineData("5.000000", 5.0)]
+    [InlineData("1e300", 43200.0)]
+    [InlineData("N/A", null)]
+    [InlineData("0.000000", null)]
+    [InlineData(null, null)]
+    public void A_probed_length_is_read_in_seconds_and_one_over_12_hours_counts_as_12(string? output, double? seconds)
+    {
+        Assert.Equal(seconds is double s ? TimeSpan.FromSeconds(s) : null, FFmpegConverter.LengthOf(output));
+    }
+
     [Fact]
     public void A_bit_depth_key_leaves_a_16_bit_flac_as_it_is()
     {

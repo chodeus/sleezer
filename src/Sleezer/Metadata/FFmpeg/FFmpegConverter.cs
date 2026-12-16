@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using NLog;
 using NzbDrone.Core.Extras.Metadata;
 using NzbDrone.Core.Extras.Metadata.Files;
@@ -37,7 +38,7 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
         private static readonly HashSet<string> MultiCodecExtensions = new(StringComparer.OrdinalIgnoreCase) { ".m4a", ".mp4", ".ogg" };
 
         // Rules and the guard compare a lossy bitrate rounded to a standard step; the cap uses it as measured.
-        private sealed record SourceAudio(AudioFormat Format, int? Bitrate, int? BitDepth, int? SampleRate)
+        private sealed record SourceAudio(AudioFormat Format, int? Bitrate, int? BitDepth, int? SampleRate, TimeSpan? Duration)
         {
             public int? StepBitrate => Bitrate is int kbps ? AudioFormatHelper.RoundToStandardBitrate(kbps) : null;
         }
@@ -49,6 +50,24 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
 
         /// <summary>How long probing one file may take before it is left as it is.</summary>
         internal TimeSpan ProbeTimeout { get; set; } = TimeSpan.FromSeconds(60);
+
+        /// <summary>How long converting a file of the probed length may take before ffmpeg is stopped.</summary>
+        internal Func<TimeSpan?, TimeSpan> ConversionTimeout { get; set; } = ConversionDeadline;
+
+        // Bounds a broken header's length; a real longer file still gets over 24 hours
+        private static readonly TimeSpan MaxLength = TimeSpan.FromHours(12);
+
+        /// <summary>Ten minutes plus twice the file's length; an unknown length counts as 60 minutes, one over 12 hours as 12.</summary>
+        internal static TimeSpan ConversionDeadline(TimeSpan? duration)
+        {
+            TimeSpan length = duration > TimeSpan.Zero ? duration.Value : TimeSpan.FromMinutes(60);
+            return TimeSpan.FromMinutes(10) + (2 * (length < MaxLength ? length : MaxLength));
+        }
+
+        /// <summary>ffprobe's length in seconds, capped at 12 hours; null for N/A or none.</summary>
+        internal static TimeSpan? LengthOf(string? seconds) =>
+            double.TryParse(seconds, NumberStyles.Float, CultureInfo.InvariantCulture, out double s) && s > 0
+                ? TimeSpan.FromSeconds(Math.Min(s, MaxLength.TotalSeconds)) : null;
 
         public override MetadataFile FindMetadataFile(Artist artist, string path) => default!;
 
@@ -141,10 +160,10 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
             _logger.Debug("Conversion plan: {Source} → {Target} for {Path}", Describe(source.Format, source.Bitrate, source.BitDepth, source.SampleRate),
                 Describe(result.TargetFormat, result.TargetBitrate, result.TargetBitDepth, result.TargetSampleRate), trackFile.Path);
 
-            await PerformConversion(trackFile, result);
+            await PerformConversion(trackFile, result, source.Duration);
         }
 
-        private async Task PerformConversion(TrackFile trackFile, ConversionResult result)
+        private async Task PerformConversion(TrackFile trackFile, ConversionResult result, TimeSpan? duration)
         {
             var sourcePath = trackFile.Path;
             var sw = System.Diagnostics.Stopwatch.StartNew();
@@ -152,7 +171,19 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
                 sourcePath, result.TargetFormat, result.TargetBitrate, result.TargetBitDepth, result.TargetSampleRate, result.UseCBR);
 
             AudioMetadataHandler audioHandler = new(trackFile.Path);
-            bool success = await audioHandler.TryConvertToFormatAsync(result.TargetFormat, result.TargetBitrate, result.TargetBitDepth, result.UseCBR, result.TargetSampleRate);
+            TimeSpan limit = ConversionTimeout(duration);
+            using CancellationTokenSource deadline = new(limit);
+            bool success = false, timedOut = false;
+            try
+            {
+                success = await audioHandler.TryConvertToFormatAsync(result.TargetFormat, result.TargetBitrate, result.TargetBitDepth, result.UseCBR, result.TargetSampleRate, deadline.Token);
+            }
+            catch (Exception) when (deadline.IsCancellationRequested)
+            {
+                // A stalled ffmpeg or ffprobe would hold the conversion gate, and every import behind it: it is killed at the deadline.
+                timedOut = true;
+            }
+
             trackFile.Path = audioHandler.TrackPath;
 
             // Lidarr saves an unsaved file after this pass. One it saved before needs its new path written here,
@@ -172,13 +203,15 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
 
             if (success)
                 _logger.Info("FFmpeg convert ok in {ElapsedMs}ms: {Source} → {Output}", sw.ElapsedMilliseconds, sourcePath, trackFile.Path);
+            else if (timedOut)
+                _logger.Warn("Not converting {Path}: converting it took over {Limit}, so it was stopped", trackFile.Path, limit);
             else
                 _logger.Error("FFmpeg convert failed in {ElapsedMs}ms for {Source} (target={TargetFormat}); leaving original in place",
                     sw.ElapsedMilliseconds, sourcePath, result.TargetFormat);
         }
 
-        /// <summary>A lossy file's audio bitrate in kbps, as measured, and its sample rate; null for what can't be read.</summary>
-        private async Task<(int? Bitrate, int? BitDepth, int? SampleRate)> ProbeLossyAsync(string filePath, CancellationToken cancellationToken)
+        /// <summary>A lossy file's audio bitrate in kbps, as measured, its sample rate and length; null for what can't be read.</summary>
+        private async Task<(int? Bitrate, int? BitDepth, int? SampleRate, TimeSpan? Duration)> ProbeLossyAsync(string filePath, CancellationToken cancellationToken)
         {
             try
             {
@@ -187,19 +220,20 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
                 IAudioStream? audioStream = mediaInfo.AudioStreams.FirstOrDefault();
 
                 if (audioStream == null)
-                    return (null, null, null);
+                    return (null, null, null, null);
 
                 int? sampleRate = audioStream.SampleRate > 0 ? audioStream.SampleRate : null;
+                TimeSpan? duration = mediaInfo.Duration > TimeSpan.Zero ? mediaInfo.Duration : null;
                 if (audioStream.Bitrate > 0)
-                    return ((int)(audioStream.Bitrate / 1000), null, sampleRate);
+                    return ((int)(audioStream.Bitrate / 1000), null, sampleRate, duration);
 
                 // ffprobe gives an Opus stream no bitrate, and the container's counts the cover art.
-                return (await PacketBitrateAsync(input.Path, audioStream.Duration, cancellationToken), null, sampleRate);
+                return (await PacketBitrateAsync(input.Path, audioStream.Duration, cancellationToken), null, sampleRate, duration);
             }
             catch (Exception ex)
             {
                 _logger.Error(ex, "Failed to probe {Path}", filePath);
-                return (null, null, null);
+                return (null, null, null, null);
             }
         }
 
@@ -214,16 +248,16 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
             return bytes > 0 ? (int)(bytes * 8 / duration.TotalSeconds / 1000) : null;
         }
 
-        /// <summary>A lossless file's bit depth and sample rate; null for what can't be read.</summary>
-        private async Task<(int? Bitrate, int? BitDepth, int? SampleRate)> ProbeLosslessAsync(string filePath, CancellationToken cancellationToken)
+        /// <summary>A lossless file's bit depth, sample rate and length; null for what can't be read.</summary>
+        private async Task<(int? Bitrate, int? BitDepth, int? SampleRate, TimeSpan? Duration)> ProbeLosslessAsync(string filePath, CancellationToken cancellationToken)
         {
             try
             {
                 using FfmpegInput input = FfmpegPaths.Input(filePath);
-                string probeArgs = $"-v error -select_streams a:0 -show_entries stream=bits_per_raw_sample,sample_fmt,sample_rate -of default=noprint_wrappers=1 \"{input.Path}\"";
+                string probeArgs = $"-v error -select_streams a:0 -show_entries stream=bits_per_raw_sample,sample_fmt,sample_rate:format=duration -of default=noprint_wrappers=1 \"{input.Path}\"";
                 string probeOutput = await Probe.New().Start(probeArgs, cancellationToken);
                 if (string.IsNullOrWhiteSpace(probeOutput))
-                    return (null, null, null);
+                    return (null, null, null, null);
 
                 Dictionary<string, string> entries = probeOutput.Split('\n', StringSplitOptions.RemoveEmptyEntries)
                     .Select(line => line.Trim().Split('=', 2))
@@ -235,12 +269,12 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
                     ? bits
                     : entries.TryGetValue("sample_fmt", out string? sampleFormat) ? ConversionGuard.BitDepthOf(sampleFormat) : null;
                 int? sampleRate = entries.TryGetValue("sample_rate", out string? rate) && int.TryParse(rate, out int hz) && hz > 0 ? hz : null;
-                return (null, bitDepth, sampleRate);
+                return (null, bitDepth, sampleRate, LengthOf(entries.GetValueOrDefault("duration")));
             }
             catch (Exception ex)
             {
                 _logger.Error(ex, "Failed to probe {Path}", filePath);
-                return (null, null, null);
+                return (null, null, null, null);
             }
         }
 
@@ -334,14 +368,14 @@ namespace NzbDrone.Plugin.Sleezer.Metadata.FFmpeg
                 return NotProbed(probing, trackFile.Path);
 
             // Before any rule is matched: a Key's filter reads a lossy file's bitrate, a lossless file's bit depth, and either's sample rate.
-            (int? bitrate, int? bitDepth, int? sampleRate) = AudioFormatHelper.IsLossyFormat(trackFormat)
+            (int? bitrate, int? bitDepth, int? sampleRate, TimeSpan? duration) = AudioFormatHelper.IsLossyFormat(trackFormat)
                 ? await ProbeLossyAsync(trackFile.Path, probing.Token)
                 : await ProbeLosslessAsync(trackFile.Path, probing.Token);
             if (probing.IsCancellationRequested)
                 return NotProbed(probing, trackFile.Path);
-            _logger.Trace("Probed {Path}: bitrate {Bitrate}kbps, bit depth {BitDepth}, sample rate {SampleRate} Hz", trackFile.Path, bitrate, bitDepth, sampleRate);
+            _logger.Trace("Probed {Path}: bitrate {Bitrate}kbps, bit depth {BitDepth}, sample rate {SampleRate} Hz, length {Duration}", trackFile.Path, bitrate, bitDepth, sampleRate, duration);
 
-            SourceAudio source = new(trackFormat, bitrate, bitDepth, sampleRate);
+            SourceAudio source = new(trackFormat, bitrate, bitDepth, sampleRate, duration);
             ConversionRule? rule = FindRule(tagRules, source);
             return rule != null || IsFormatEnabledForConversion(trackFormat) ? new ConversionPlan(source, rule) : null;
         }

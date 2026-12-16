@@ -214,7 +214,7 @@ namespace NzbDrone.Plugin.Sleezer.Core.Model
             "mjpeg", "png", "bmp", "gif", "webp", "jpeg", "jpg", "tiff", "tif"
         };
 
-        private async Task<byte[]?> TryExtractCoverArtAsync()
+        private async Task<byte[]?> TryExtractCoverArtAsync(CancellationToken token)
         {
             try
             {
@@ -231,7 +231,7 @@ namespace NzbDrone.Plugin.Sleezer.Core.Model
             try
             {
                 using FfmpegInput input = FfmpegPaths.Input(TrackPath);
-                IMediaInfo mediaInfo = await XabeFFmpeg.GetMediaInfo(input.Path);
+                IMediaInfo mediaInfo = await XabeFFmpeg.GetMediaInfo(input.Path, token);
                 IVideoStream? coverStream = mediaInfo.VideoStreams
                     .FirstOrDefault(vs => CoverArtCodecs.Contains(vs.Codec ?? ""));
 
@@ -246,10 +246,10 @@ namespace NzbDrone.Plugin.Sleezer.Core.Model
                         .AddParameter("-an -vcodec copy")
                         .SetOutput(tempCoverPath);
 
-                    await conversion.Start();
+                    await conversion.Start(token);
 
                     if (File.Exists(tempCoverPath))
-                        return await File.ReadAllBytesAsync(tempCoverPath);
+                        return await File.ReadAllBytesAsync(tempCoverPath, token);
                 }
                 finally
                 {
@@ -257,7 +257,7 @@ namespace NzbDrone.Plugin.Sleezer.Core.Model
                         File.Delete(tempCoverPath);
                 }
             }
-            catch (Exception ex)
+            catch (Exception ex) when (!token.IsCancellationRequested)
             {
                 _logger?.Trace(ex, "ffprobe/ffmpeg cover extraction failed for {Path}", TrackPath);
             }
@@ -283,8 +283,9 @@ namespace NzbDrone.Plugin.Sleezer.Core.Model
         /// </summary>
         /// <param name="audioFormat">Target audio format</param>
         /// <param name="targetBitrate">Optional target bitrate in kbps</param>
+        /// <param name="token">Stops ffmpeg or ffprobe; the call then throws</param>
         /// <returns>True if conversion succeeded, false otherwise</returns>
-        public async Task<bool> TryConvertToFormatAsync(AudioFormat audioFormat, int? targetBitrate = null, int? targetBitDepth = null, bool useCBR = false, int? targetSampleRate = null)
+        public async Task<bool> TryConvertToFormatAsync(AudioFormat audioFormat, int? targetBitrate = null, int? targetBitDepth = null, bool useCBR = false, int? targetSampleRate = null, CancellationToken token = default)
         {
             _logger?.Trace("Converting {File} to {Format}: bitrate {Bitrate}, bit depth {BitDepth}, sample rate {SampleRate}",
                 Path.GetFileName(TrackPath), audioFormat, targetBitrate, targetBitDepth, targetSampleRate);
@@ -299,7 +300,7 @@ namespace NzbDrone.Plugin.Sleezer.Core.Model
                 return false;
             }
 
-            if (!await TryExtractAudioFromVideoAsync())
+            if (!await TryExtractAudioFromVideoAsync(token))
                 return false;
 
             _logger?.Trace($"Looking up audio format: {audioFormat}");
@@ -319,7 +320,7 @@ namespace NzbDrone.Plugin.Sleezer.Core.Model
                 if (File.Exists(tempOutputPath))
                     File.Delete(tempOutputPath);
 
-                byte[]? preservedCoverArt = AlbumCover?.Length > 0 ? AlbumCover : await TryExtractCoverArtAsync();
+                byte[]? preservedCoverArt = AlbumCover?.Length > 0 ? AlbumCover : await TryExtractCoverArtAsync(token);
 
                 using FfmpegInput input = FfmpegPaths.Input(TrackPath);
                 IConversion conversion = CreateBaseAudioConversion(input.Path, tempOutputPath);
@@ -372,7 +373,7 @@ namespace NzbDrone.Plugin.Sleezer.Core.Model
                     conversion.AddParameter($"-ar {sampleRate}");
 
                 _logger?.Trace($"Starting FFmpeg conversion");
-                await conversion.Start();
+                await conversion.Start(token);
 
                 // Verify the converter actually produced a decodable file before
                 // we delete the original. A successful Xabe/ffmpeg exit only means
@@ -391,7 +392,7 @@ namespace NzbDrone.Plugin.Sleezer.Core.Model
                     CorruptionScanner.ResolveFfmpegPath(),
                     tempOutputPath,
                     timeoutSeconds: 120,
-                    ct: CancellationToken.None);
+                    ct: token);
                 if (problem is not null)
                 {
                     _logger?.Error("FFmpeg convert: output {Path} failed post-conversion decode — {Reason}. Leaving original in place.", tempOutputPath, problem);
@@ -425,7 +426,7 @@ namespace NzbDrone.Plugin.Sleezer.Core.Model
 
                 return true;
             }
-            catch (Exception ex)
+            catch (Exception ex) when (!token.IsCancellationRequested)
             {
                 _logger?.Error(ex, $"Failed to convert file to {audioFormat}: {TrackPath}");
                 return false;
@@ -453,12 +454,12 @@ namespace NzbDrone.Plugin.Sleezer.Core.Model
             }
         }
 
-        public async Task<bool> IsVideoContainerAsync()
+        public async Task<bool> IsVideoContainerAsync(CancellationToken token = default)
         {
             try
             {
                 using FfmpegInput input = FfmpegPaths.Input(TrackPath);
-                IMediaInfo mediaInfo = await XabeFFmpeg.GetMediaInfo(input.Path);
+                IMediaInfo mediaInfo = await XabeFFmpeg.GetMediaInfo(input.Path, token);
 
                 bool hasRealVideo = mediaInfo.VideoStreams.Any(vs =>
                     !CoverArtCodecs.Contains(vs.Codec ?? "") &&
@@ -467,25 +468,25 @@ namespace NzbDrone.Plugin.Sleezer.Core.Model
                 if (hasRealVideo)
                     return true;
 
-                string probeResult = await Probe.New().Start($"-v error -show_entries format=format_name -of default=noprint_wrappers=1:nokey=1 \"{input.Path}\"");
+                string probeResult = await Probe.New().Start($"-v error -show_entries format=format_name -of default=noprint_wrappers=1:nokey=1 \"{input.Path}\"", token);
                 string formatName = probeResult?.Trim().ToLower() ?? "";
                 return VideoFormats.Any(container => formatName.Contains(container));
             }
-            catch (Exception ex)
+            catch (Exception ex) when (!token.IsCancellationRequested)
             {
                 _logger?.Error(ex, $"Failed to check file header: {TrackPath}");
                 return false;
             }
         }
 
-        public async Task<bool> TryExtractAudioFromVideoAsync()
+        public async Task<bool> TryExtractAudioFromVideoAsync(CancellationToken token = default)
         {
             if (!CheckFFmpegInstalled())
                 return false;
 
-            bool isVideo = await IsVideoContainerAsync();
+            bool isVideo = await IsVideoContainerAsync(token);
             if (!isVideo)
-                return await EnsureFileExtAsync();
+                return await EnsureFileExtAsync(token);
 
             _logger?.Trace($"Extracting audio from video file: {Path.GetFileName(TrackPath)}");
 
@@ -493,7 +494,7 @@ namespace NzbDrone.Plugin.Sleezer.Core.Model
             try
             {
                 using FfmpegInput input = FfmpegPaths.Input(TrackPath);
-                IMediaInfo mediaInfo = await XabeFFmpeg.GetMediaInfo(input.Path);
+                IMediaInfo mediaInfo = await XabeFFmpeg.GetMediaInfo(input.Path, token);
                 IAudioStream? audioStream = mediaInfo.AudioStreams.FirstOrDefault();
 
                 if (audioStream == null)
@@ -513,19 +514,19 @@ namespace NzbDrone.Plugin.Sleezer.Core.Model
                 foreach (string parameter in ExtractionParameters)
                     conversion.AddParameter(parameter);
 
-                await conversion.Start();
+                await conversion.Start(token);
 
                 if (File.Exists(TrackPath))
                     File.Delete(TrackPath);
 
                 File.Move(tempOutputPath, finalOutputPath, true);
                 TrackPath = finalOutputPath;
-                await EnsureFileExtAsync();
+                await EnsureFileExtAsync(token);
 
                 _logger?.Trace($"Successfully extracted audio to {Path.GetFileName(TrackPath)}");
                 return true;
             }
-            catch (Exception ex)
+            catch (Exception ex) when (!token.IsCancellationRequested)
             {
                 _logger?.Error(ex, $"Failed to extract audio from video: {TrackPath}");
                 return false;
@@ -615,13 +616,13 @@ namespace NzbDrone.Plugin.Sleezer.Core.Model
         /// Ensures the file extension matches the actual audio codec.
         /// </summary>
         /// <returns>True if the file extension is correct or was successfully corrected; otherwise, false.</returns>
-        public async Task<bool> EnsureFileExtAsync()
+        public async Task<bool> EnsureFileExtAsync(CancellationToken token = default)
         {
             try
             {
                 IMediaInfo mediaInfo;
                 using (FfmpegInput input = FfmpegPaths.Input(TrackPath))
-                    mediaInfo = await XabeFFmpeg.GetMediaInfo(input.Path);
+                    mediaInfo = await XabeFFmpeg.GetMediaInfo(input.Path, token);
                 string codec = mediaInfo.AudioStreams.FirstOrDefault()?.Codec.ToLower() ?? string.Empty;
                 if (string.IsNullOrEmpty(codec))
                     return false;
@@ -647,7 +648,7 @@ namespace NzbDrone.Plugin.Sleezer.Core.Model
                 }
                 return true;
             }
-            catch (Exception ex)
+            catch (Exception ex) when (!token.IsCancellationRequested)
             {
                 _logger?.Error(ex, $"Failed to ensure correct file extension: {TrackPath}");
                 return false;
