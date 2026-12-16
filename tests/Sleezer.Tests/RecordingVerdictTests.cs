@@ -471,6 +471,22 @@ public class RecordingVerdictTests
     }
 
     [Fact]
+    public void A_subtitle_in_full_width_brackets_is_set_aside_too()
+    {
+        Assert.Equal(FingerprintVerdict.Unverifiable,
+            Resolve(new[] { OtherId }, Wanted("L.N.T.（Lanterns Near Tidewater） - Radio Mix", seconds: 257), Timed((OtherId, "L.N.T. (radio mix)", 257)), 257));
+    }
+
+    // Two different subtitles are two songs, even when one side's cut repeats its own subtitle's words.
+    [Fact]
+    public void Two_different_subtitles_are_two_songs_even_when_a_cut_repeats_one()
+    {
+        Assert.Equal(FingerprintVerdict.Mismatch,
+            Resolve(new[] { OtherId }, Wanted("L.N.T. (Lanterns Near Tidewater) - Northern Lights Remix", seconds: 257),
+                Timed((OtherId, "L.N.T. (Northern Lights) - Northern Lights Remix", 257)), 257));
+    }
+
+    [Fact]
     public void A_subtitled_cut_named_with_a_descriptor_word_defers()
     {
         Assert.Equal(FingerprintVerdict.Unverifiable,
@@ -481,6 +497,8 @@ public class RecordingVerdictTests
     [Theory]
     [InlineData("Lantern Song", "Lantern Song - 2011 Remaster")]
     [InlineData("Lantern Song", "Lantern Song (Remastered 2011)")]
+    [InlineData("Lantern Song", "Lantern Song（Remastered 2011）")]
+    [InlineData("Lantern Song", "Lantern Song (Remastered [2011])")]
     [InlineData("Lantern Song", "Lantern Song (Album Version)")]
     [InlineData("Lantern Song", "Lantern Song (Single Version)")]
     [InlineData("Lantern Song", "Lantern Song (Original Mix)")]

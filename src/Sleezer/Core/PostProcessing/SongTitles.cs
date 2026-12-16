@@ -66,8 +66,7 @@ public static partial class SongTitles
             return false;
 
         // Compared as Same compares qualifiers: "(Acoustic Version)" is the "- Acoustic" cut.
-        HashSet<string> cutA = CutWords(a), cutB = CutWords(b);
-        return Compatible(cutA, cutB) && (cutA.SetEquals(Words(Qualifier(a))) || cutB.SetEquals(Words(Qualifier(b))));
+        return !(HasSubtitle(a) && HasSubtitle(b)) && Compatible(CutWords(a), CutWords(b));
     }
 
     /// <summary>A plain title against a wanted remix or cut of it: AcoustID files remixes and cuts under the original.</summary>
@@ -137,14 +136,25 @@ public static partial class SongTitles
     private static bool SameBase(string a, string b, Func<string?, string> comparable) =>
         Squashed(comparable(Base(a))) is { Length: > 0 } baseA && baseA == Squashed(comparable(Base(b)));
 
-    private static string Base(string title) => VariantQualifiers.StripBrackets(DashSuffixRegex().Replace(title, string.Empty));
+    private static string Base(string title) => WithoutBrackets(DashSuffixRegex().Replace(title, string.Empty));
+
+    // Innermost first, so "(Live [2005])" goes whole; full-width brackets as the qualifiers read them.
+    private static string WithoutBrackets(string text)
+    {
+        string stripped = BracketRegex().Replace(text, " ");
+        return stripped == text ? text : WithoutBrackets(stripped);
+    }
 
     private static string Qualifier(string title) =>
         string.Join(" ", BracketRegex().Matches(title).Select(m => m.Value[1..^1]).Append(DashSuffixRegex().Match(title).Value)).Trim(' ', '-', '–', '—');
 
     // The qualifier's words without its subtitle brackets, wherever they stand.
     private static HashSet<string> CutWords(string title) =>
-        Words(Qualifier(BracketRegex().Replace(title, m => IsSubtitle(m.Value, Words(m.Value[1..^1])) ? " " : m.Value)));
+        Words(Qualifier(BracketRegex().Replace(title, m => IsSubtitleBracket(m.Value) ? " " : m.Value)));
+
+    private static bool HasSubtitle(string title) => BracketRegex().Matches(title).Any(m => IsSubtitleBracket(m.Value));
+
+    private static bool IsSubtitleBracket(string bracket) => IsSubtitle(bracket, Words(bracket[1..^1]));
 
     private static HashSet<string> Words(string qualifier) =>
         new(ComparableText.Of(qualifier).Split(' ', StringSplitOptions.RemoveEmptyEntries), StringComparer.Ordinal);
