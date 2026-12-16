@@ -610,6 +610,15 @@ public class SlskdFolderVerdictTests
     }
 
     [Fact]
+    public void the_artist_folder_a_windows_share_stores_names_no_version()
+    {
+        SlskdFolderVerdict own = Judge(@"Music\X_Y Live\Glass Harbour", ["01 Lantern Song.flac", "02 Tidewater.flac"],
+            new SlskdSearchData("X>Y Live", "Glass Harbour", false, false, 1, null));
+
+        Assert.True(own.Matched, string.Join("; ", own.Reasons));
+    }
+
+    [Fact]
     public void a_single_absent_from_the_folder_is_rejected_with_its_reason()
     {
         SlskdFolderVerdict v = Judge(@"Music\Moonward\Glass Harbour", ["01 Tidewater.flac", "02 Salt Road.flac"],

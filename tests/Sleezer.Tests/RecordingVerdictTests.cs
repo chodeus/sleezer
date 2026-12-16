@@ -321,6 +321,7 @@ public class RecordingVerdictTests
     [InlineData("We Were Lanterns", "We Were Lanterms")]
     [InlineData("Lantern Song (Live in Moonward / 2005)", "Lantern Song (live)")]
     [InlineData("Lantern Song (Live - Moonward 2005)", "Lantern Song (live)")]
+    [InlineData("Lantern Song - Live (Moonward [2005])", "Lantern Song (live)")]
     [InlineData("Lantern Song (Acoustic Version)", "Lantern Song (acoustic)")]
     [InlineData("Lantern Song (UK radio edit)", "Lantern Song (UK edit)")]
     [InlineData("Lantern Song (2022 Moonward remix)", "Lantern Song (2022 remix)")]
@@ -525,6 +526,10 @@ public class RecordingVerdictTests
     [InlineData("Lantern Song", "Lantern Song (Movement 2)", FingerprintVerdict.Mismatch)]
     [InlineData("Lantern Song", "Lantern Song (Part Two)", FingerprintVerdict.Mismatch)]
     [InlineData("Lantern Song", "Moonward: Lantern Song", FingerprintVerdict.Mismatch)]
+    [InlineData("Lantern Song", "Lantern Song (Fern Remix [2011])", FingerprintVerdict.Mismatch)]
+    [InlineData("Lantern Song", "Lantern Song（Fern Remix［2011］）", FingerprintVerdict.Mismatch)]
+    [InlineData("Lantern Song", "Lantern Song (Live [2011])", FingerprintVerdict.Mismatch)]
+    [InlineData("Lantern Song", "Lantern Song (Instrumental [2011])", FingerprintVerdict.Mismatch)]
     public void Another_track_with_a_near_title_does_not_defer(string wantedTitle, string knownTitle, FingerprintVerdict expected)
     {
         Assert.Equal(expected,

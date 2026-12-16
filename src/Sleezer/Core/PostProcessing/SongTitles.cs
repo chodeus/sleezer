@@ -136,25 +136,32 @@ public static partial class SongTitles
     private static bool SameBase(string a, string b, Func<string?, string> comparable) =>
         Squashed(comparable(Base(a))) is { Length: > 0 } baseA && baseA == Squashed(comparable(Base(b)));
 
-    private static string Base(string title) => WithoutBrackets(DashSuffixRegex().Replace(title, string.Empty));
+    private static string Base(string title) => DashSuffixRegex().Replace(Brackets(title).Outside, string.Empty);
 
-    // Innermost first, so "(Live [2005])" goes whole; full-width brackets as the qualifiers read them.
-    private static string WithoutBrackets(string text)
+    // Every bracket's text, innermost first ("(Fern Remix [2011])" is "2011" and "Fern Remix"), and the title outside them.
+    private static (string Outside, List<string> Contents) Brackets(string title)
     {
-        string stripped = BracketRegex().Replace(text, " ");
-        return stripped == text ? text : WithoutBrackets(stripped);
+        List<string> contents = [];
+        string outside = title;
+        while (BracketRegex().IsMatch(outside))
+            outside = BracketRegex().Replace(outside, m => { contents.Add(m.Value[1..^1]); return " "; });
+        return (outside, contents);
     }
 
-    private static string Qualifier(string title) =>
-        string.Join(" ", BracketRegex().Matches(title).Select(m => m.Value[1..^1]).Append(DashSuffixRegex().Match(title).Value)).Trim(' ', '-', '–', '—');
+    private static string Qualifier(string title) => Qualifier(title, keepSubtitles: true);
+
+    private static string Qualifier(string title, bool keepSubtitles)
+    {
+        (string outside, List<string> contents) = Brackets(title);
+        return string.Join(" ", contents.Where(c => keepSubtitles || !IsSubtitleContent(c)).Append(DashSuffixRegex().Match(outside).Value)).Trim(' ', '-', '–', '—');
+    }
 
     // The qualifier's words without its subtitle brackets, wherever they stand.
-    private static HashSet<string> CutWords(string title) =>
-        Words(Qualifier(BracketRegex().Replace(title, m => IsSubtitleBracket(m.Value) ? " " : m.Value)));
+    private static HashSet<string> CutWords(string title) => Words(Qualifier(title, keepSubtitles: false));
 
-    private static bool HasSubtitle(string title) => BracketRegex().Matches(title).Any(m => IsSubtitleBracket(m.Value));
+    private static bool HasSubtitle(string title) => Brackets(title).Contents.Any(IsSubtitleContent);
 
-    private static bool IsSubtitleBracket(string bracket) => IsSubtitle(bracket, Words(bracket[1..^1]));
+    private static bool IsSubtitleContent(string content) => IsSubtitle($"({content})", Words(content));
 
     private static HashSet<string> Words(string qualifier) =>
         new(ComparableText.Of(qualifier).Split(' ', StringSplitOptions.RemoveEmptyEntries), StringComparer.Ordinal);
@@ -204,8 +211,8 @@ public static partial class SongTitles
     [GeneratedRegex(@"\s+[-–—]\s+from\b.*$", RegexOptions.IgnoreCase)]
     private static partial Regex FromSuffixRegex();
 
-    // After the last dash outside brackets: "Song (Live - 2005)" keeps its bracket whole.
-    [GeneratedRegex(@"\s+[-–—]\s+(?:[^-–—\(\)\[\]\{\}（）［］｛｝]|[\(\[\{（［｛][^\(\)\[\]\{\}（）［］｛｝]*[\)\]\}）］｝])+$")]
+    // Read outside the brackets (Brackets), so "Song (Live - 2005)" keeps its bracket whole.
+    [GeneratedRegex(@"\s+[-–—]\s+[^-–—]+$")]
     private static partial Regex DashSuffixRegex();
 
     [GeneratedRegex(@"[\(\[\{（［｛][^\(\)\[\]\{\}（）［］｛｝]*[\)\]\}）］｝]")]
