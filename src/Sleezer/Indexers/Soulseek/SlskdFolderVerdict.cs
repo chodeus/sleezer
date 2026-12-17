@@ -68,8 +68,9 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
             // The volume route needs a keyword ("Vol. 3", "Part II"); a title that is a number ("1989", "IV") takes the normal route.
             bool isVolumeSearch = !string.IsNullOrEmpty(searchData.Album) && VolumeKeywordRegex().Match(searchData.Album).Success;
 
-            (judgement.AlbumMatch, string albumSearched) = AlbumNamed(directoryKey, dirNameNorm, searchAlbumNorm, searchData.Album, isVolumeSearch, strictnessOffset);
-            judgement.ArtistMatch = NamesArtist(directoryKey, dirNameNorm, ArtistSpellings(searchData.Artist), strictnessOffset);
+            string[] artistSpellings = ArtistSpellings(searchData.Artist);
+            (judgement.AlbumMatch, string albumSearched) = AlbumNamed(directoryKey, dirNameNorm, artistSpellings, searchAlbumNorm, searchData.Album, isVolumeSearch, strictnessOffset);
+            judgement.ArtistMatch = NamesArtist(directoryKey, dirNameNorm, artistSpellings, strictnessOffset);
 
             AddNameReasons(judgement, albumSearched, isVolumeSearch);
             bool titlesCarryIt = ApplyTitleEvidence(judgement, evidence, searchArtistNorm, searchData, () => AliasNamed(directoryKey, evidence.Matches, searchData.Tracks, searchData.Album, searchData.Aliases));
@@ -79,11 +80,15 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
 
         // Whether the folder names the album, and the form it was searched by: an album made only of marks ("÷")
         // normalizes to nothing, so the folder must carry the marks themselves.
-        private (bool Named, string Searched) AlbumNamed(string directoryKey, string dirNameNorm, string searchAlbumNorm, string? searchAlbum, bool isVolumeSearch, int strictnessOffset)
+        private (bool Named, string Searched) AlbumNamed(string directoryKey, string dirNameNorm, string[] artistSpellings, string searchAlbumNorm, string? searchAlbum, bool isVolumeSearch, int strictnessOffset)
         {
             string marks = ComparableText.MarksOnly(searchAlbum);
             if (marks.Length > 0)
                 return (FolderCarriesMarks(directoryKey, marks), marks);
+
+            // Every folder naming the artist would name an album inside the artist's name (self-titled, "Road" by Salt Road).
+            if (searchAlbumNorm.Length > 0 && artistSpellings.Any(spelling => ContainsWords(spelling, searchAlbumNorm)))
+                return (AlbumFolderNamesAlbumBesideArtist(directoryKey, artistSpellings, searchAlbumNorm), searchAlbumNorm);
 
             bool named = isVolumeSearch
                 ? CheckVolumeSeriesMatch(directoryKey, searchAlbum, strictnessOffset)
@@ -168,6 +173,31 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
 
             string[] components = SplitPathIntoComponents(directoryKey);
             return components.Length >= 2 && IsFuzzyAlbumNameMatch(NormalizeString($"{components[^2]} {components[^1]}"), searchAlbumNorm, strictnessOffset);
+        }
+
+        // The album's own folder, its years and the artist's name taken out (bracket text stays): "Salt Road - Road (2016)" names "Road",
+        // "Salt Road (Greatest Hits)" names neither, and a self-titled album's folder may be the name alone ("Salt Road - Salt Road (2001)").
+        private static bool AlbumFolderNamesAlbumBesideArtist(string directoryKey, string[] artistSpellings, string searchAlbumNorm)
+        {
+            string[] components = SplitPathIntoComponents(directoryKey);
+            if (components.Length == 0)
+                return false;
+
+            // Years go before NormalizeString, which keeps stop words only when nothing else is left ("The The - The The (1983)");
+            // a number that is a word of the searched names stays ("The 1987").
+            HashSet<string> searchedWords = [.. artistSpellings.Append(searchAlbumNorm).SelectMany(name => name.Split(' ', StringSplitOptions.RemoveEmptyEntries))];
+            static bool IsYear(string word) => word.Length == 4 && YearExtractionRegex().IsMatch(word);
+            string withoutYears = string.Join(' ', NormalizeWords(components[^1]).Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(word => !IsYear(word) || searchedWords.Contains(word)));
+            string[] words = NormalizeString(withoutYears).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            List<string> rest = [.. words];
+            // Each spelling NamesArtist reads, spaced or run together ("SaltRoad", "Salt RoadKings").
+            foreach (string spelling in artistSpellings)
+                rest = WithoutJoined([.. WithoutName([.. rest], spelling)], spelling);
+
+            if (string.Join(' ', rest) == searchAlbumNorm)
+                return true;
+
+            return artistSpellings.Contains(searchAlbumNorm) && rest.Count == 0 && words.Length > 0;
         }
 
         // Neither named alone: the artist and album read as one phrase.
