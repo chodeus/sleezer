@@ -190,14 +190,9 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
             string withoutYears = string.Join(' ', NormalizeWords(components[^1]).Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(word => !IsYear(word) || searchedWords.Contains(word)));
             string[] words = NormalizeString(withoutYears).Split(' ', StringSplitOptions.RemoveEmptyEntries);
             List<string> rest = [.. words];
-            // Each spelling NamesArtist reads, and its joined form as ContainsJoined reads it ("SaltRoad").
+            // Each spelling NamesArtist reads, spaced or run together ("SaltRoad", "Salt RoadKings").
             foreach (string spelling in artistSpellings)
-            {
-                rest = WithoutName([.. rest], spelling);
-                string joined = spelling.Replace(" ", string.Empty);
-                if (joined.Length >= 3)
-                    rest = WithoutName([.. rest], joined);
-            }
+                rest = WithoutJoined([.. WithoutName([.. rest], spelling)], spelling);
 
             if (string.Join(' ', rest) == searchAlbumNorm)
                 return true;

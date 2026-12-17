@@ -447,21 +447,22 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
                 return false;
 
             string[] words = dirNameNorm.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            return Enumerable.Range(0, words.Length).Any(start => WordsSpell(words, start, joined));
+            return Enumerable.Range(0, words.Length).Any(start => WordsSpelling(words, start, joined) > 0);
         }
 
-        // Whether the folder words from `start` spell `joined` exactly, ending on a word boundary.
-        private static bool WordsSpell(string[] words, int start, string joined)
+        // How many folder words from `start` spell `joined` exactly, ending on a word boundary; 0 when they don't.
+        private static int WordsSpelling(string[] words, int start, string joined)
         {
             int length = 0;
-            for (int j = start; j < words.Length && length < joined.Length; j++)
+            int j = start;
+            for (; j < words.Length && length < joined.Length; j++)
             {
                 if (!joined.AsSpan(length).StartsWith(words[j], StringComparison.Ordinal))
-                    return false;
+                    return 0;
                 length += words[j].Length;
             }
 
-            return length == joined.Length;
+            return length == joined.Length ? j - start : 0;
         }
 
         private static bool IsFuzzyArtistMatch(string dirNameNorm, string searchArtistNorm, int strictnessOffset = 0)
@@ -586,6 +587,29 @@ namespace NzbDrone.Plugin.Sleezer.Indexers.Soulseek
                     NormalizeString(string.Join(' ', words[i..(i + nameWords.Length)])) == normName)
                 {
                     i += nameWords.Length;
+                    continue;
+                }
+                rest.Add(words[i]);
+                i++;
+            }
+            return rest;
+        }
+
+        // The words left once every run spelling the name without its word breaks is taken out, as ContainsJoined reads it.
+        private static List<string> WithoutJoined(string[] words, string normName)
+        {
+            string joined = normName.Replace(" ", string.Empty);
+            if (joined.Length < 3)
+                return [.. words];
+
+            List<string> rest = [];
+            int i = 0;
+            while (i < words.Length)
+            {
+                int spelled = WordsSpelling(words, i, joined);
+                if (spelled > 0)
+                {
+                    i += spelled;
                     continue;
                 }
                 rest.Add(words[i]);
