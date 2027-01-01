@@ -490,7 +490,7 @@ Bundled libraries are listed in [NOTICE](NOTICE). Bugs originating upstream are 
 
 ## Contributing 🤝
 
-Open an issue or PR on the [GitHub repo](https://github.com/chodeus/sleezer). Contributions follow the guidelines in [CONTRIBUTION.md](CONTRIBUTION.md).
+Open an issue or PR on the [GitHub repo](https://github.com/chodeus/sleezer). [CONTRIBUTING.md](CONTRIBUTING.md) says where a change goes and what it needs.
 
 ## License 📄
 
